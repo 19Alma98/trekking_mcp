@@ -304,7 +304,6 @@ async def test_nominatim_fallback_senza_montagna_nella_viewbox(httpx2_mock: resp
     _nominatim_senza_cache(monkeypatch, risorse)
     rotta = httpx2_mock.get(url__startswith="https://nominatim.openstreetmap.org").mock(
         side_effect=[
-            httpx.Response(200, json=[]),  # solo_montagna=True → vuoto
             httpx.Response(
                 200,
                 json=[
@@ -323,7 +322,7 @@ async def test_nominatim_fallback_senza_montagna_nella_viewbox(httpx2_mock: resp
     esito = await nominatim.cerca(risorse, "Xyzzy", lat=45.57, lon=8.05)
     assert len(esito) == 1
     assert esito[0].tipo == "suburb"
-    assert rotta.call_count == 2
+    assert rotta.call_count == 1, "il ripiego senza filtro sui tipi riusa la stessa risposta"
     for call in rotta.calls:
         assert dict(call.request.url.params).get("bounded") == "1"
 
@@ -341,9 +340,9 @@ async def test_nominatim_contestuale_non_rilancia_bounded_zero(httpx2_mock: resp
     )
     esito = await nominatim.cerca(risorse, "Xyzzy", lat=45.57, lon=8.05)
     assert esito == []
-    assert rotta.call_count == 2
+    assert rotta.call_count == 1
     bounded_values = [dict(call.request.url.params).get("bounded") for call in rotta.calls]
-    assert bounded_values == ["1", "1"]
+    assert bounded_values == ["1"]
 
 
 async def test_ricerca_localita_filtra_per_tipo(httpx2_mock: respx.Router, risorse):

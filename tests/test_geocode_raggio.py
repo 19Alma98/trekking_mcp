@@ -75,7 +75,7 @@ async def test_nominatim_contestuale_non_fa_bounded_zero(httpx2_mock: respx.Rout
     )
     esito = await nominatim.cerca(risorse, "Xyzzy", lat=45.57, lon=8.05, raggio_km=30)
     assert esito == []
-    assert rotta.call_count == 2
+    assert rotta.call_count == 1
     assert all(dict(c.request.url.params).get("bounded") == "1" for c in rotta.calls)
 
 

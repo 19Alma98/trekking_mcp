@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date
 from typing import Annotated, Literal
@@ -24,6 +25,7 @@ from trekking_mcp.models import (
     GradoPericolo,
     MeteoQuota,
     ProfiloAltimetrico,
+    Ricovero,
     SegnaleAttenzione,
     Sentiero,
     ValutazioneGita,
@@ -314,18 +316,30 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
                 )
             )
 
-        await ctx.report_progress(2, passi, "Cerco rifugi e bivacchi")
-        ricoveri = []
+        decisione = rilevanza_valanghe(giorno=date.fromisoformat(giorno), includi_valanghe=includi_valanghe)
+        vuole_valanghe = True if zona_valanghe is not None else decisione.includi
         centro = sentiero.centro
-        if centro is not None:
+
+        # Ricoveri (Overpass), zona + bollettino (EAWS, AINEVA/SLF) e meteo
+        # (Open-Meteo) sono indipendenti fra loro: dipendono solo dal centro del
+        # sentiero. In parallelo la gita costa quanto la fonte piu' lenta, non la
+        # somma delle quattro. Ogni ramo raccoglie i propri buchi e le proprie
+        # fonti, ricomposti poi nell'ordine fisso: l'output resta deterministico.
+        completati = 1 if con_profilo else 0
+
+        async def _avanza(messaggio: str) -> None:
+            nonlocal completati
+            completati += 1
+            await ctx.report_progress(1 + completati, passi, messaggio)
+
+        async def _ricoveri() -> tuple[list[Ricovero], list[SegnaleAttenzione]]:
+            if centro is None:
+                return [], []
             try:
-                ricoveri = await overpass.cerca_ricoveri(risorse, lat=centro.lat, lon=centro.lon, raggio_m=5000)
-                ricoveri.sort(key=lambda r: distanza_km(centro.lat, centro.lon, r.coord.lat, r.coord.lon))
-                ricoveri = ricoveri[:10]
+                trovati = await overpass.cerca_ricoveri(risorse, lat=centro.lat, lon=centro.lon, raggio_m=5000)
             except FonteNonDisponibile as exc:
                 log.warning("ricoveri non disponibili: %s", exc)
-                ricoveri = []
-                buchi.append(
+                return [], [
                     SegnaleAttenzione(
                         categoria="dati",
                         severita="attenzione",
@@ -334,74 +348,102 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
                             "I campi vuoti non significano assenza di ricoveri."
                         ),
                     )
-                )
+                ]
+            finally:
+                await _avanza("Rifugi e bivacchi")
+            trovati.sort(key=lambda r: distanza_km(centro.lat, centro.lon, r.coord.lat, r.coord.lon))
+            return trovati[:10], []
 
-        decisione = rilevanza_valanghe(giorno=date.fromisoformat(giorno), includi_valanghe=includi_valanghe)
-        vuole_valanghe = True if zona_valanghe is not None else decisione.includi
-
-        await ctx.report_progress(3, passi, "Individuo la zona valanghe")
-        zona: ZonaValanghe | None = None
-        bollettino = None
-        if not vuole_valanghe:
-            buchi.append(
-                SegnaleAttenzione(
-                    categoria="valanghe",
-                    severita="info",
-                    messaggio=(
-                        "Bollettino valanghe non richiesto per la data (stagione estiva). "
-                        "Passa includi_valanghe=true per forzarlo."
-                        if decisione.motivo == "stagione"
-                        else "Bollettino valanghe escluso dal chiamante (includi_valanghe=false)."
-                    ),
-                )
-            )
-        elif zona_valanghe is not None:
-            regione = await eaws.zona_da_id(risorse.eaws, zona_valanghe)
-            zona = ZonaValanghe(
-                id_zona=zona_valanghe,
-                nome=regione.nome if regione else None,
-                coord_richiesta=None,
-            )
-            if regione is not None:
-                fonti.append(ATTRIBUZIONE_EAWS)
-        elif sentiero.centro:
-            try:
-                regione = await eaws.zona_da_coordinate(risorse.eaws, sentiero.centro.lat, sentiero.centro.lon)
-                zona_valanghe = regione.id_zona
-                zona = ZonaValanghe(id_zona=regione.id_zona, nome=regione.nome, coord_richiesta=sentiero.centro)
-                fonti.append(ATTRIBUZIONE_EAWS)
-            except ErroreSentieri as exc:
-                log.warning("zona valanghe non determinata: %s", exc)
-                buchi.append(
+        async def _valanghe() -> tuple[ZonaValanghe | None, Bollettino | None, list[SegnaleAttenzione], list[str]]:
+            buchi_v: list[SegnaleAttenzione] = []
+            fonti_v: list[str] = []
+            zona: ZonaValanghe | None = None
+            bollettino: Bollettino | None = None
+            id_zona = zona_valanghe
+            if not vuole_valanghe:
+                buchi_v.append(
                     SegnaleAttenzione(
                         categoria="valanghe",
-                        severita="attenzione",
+                        severita="info",
                         messaggio=(
-                            "Zona valanghe non determinata per questo punto: nessun bollettino "
-                            "associato. Consultare il servizio valanghe regionale."
+                            "Bollettino valanghe non richiesto per la data (stagione estiva). "
+                            "Passa includi_valanghe=true per forzarlo."
+                            if decisione.motivo == "stagione"
+                            else "Bollettino valanghe escluso dal chiamante (includi_valanghe=false)."
                         ),
                     )
                 )
+            elif id_zona is not None:
+                regione = await eaws.zona_da_id(risorse.eaws, id_zona)
+                zona = ZonaValanghe(
+                    id_zona=id_zona,
+                    nome=regione.nome if regione else None,
+                    coord_richiesta=None,
+                )
+                if regione is not None:
+                    fonti_v.append(ATTRIBUZIONE_EAWS)
+            elif centro is not None:
+                try:
+                    regione = await eaws.zona_da_coordinate(risorse.eaws, centro.lat, centro.lon)
+                    id_zona = regione.id_zona
+                    zona = ZonaValanghe(id_zona=regione.id_zona, nome=regione.nome, coord_richiesta=centro)
+                    fonti_v.append(ATTRIBUZIONE_EAWS)
+                except ErroreSentieri as exc:
+                    log.warning("zona valanghe non determinata: %s", exc)
+                    buchi_v.append(
+                        SegnaleAttenzione(
+                            categoria="valanghe",
+                            severita="attenzione",
+                            messaggio=(
+                                "Zona valanghe non determinata per questo punto: nessun bollettino "
+                                "associato. Consultare il servizio valanghe regionale."
+                            ),
+                        )
+                    )
 
-        await ctx.report_progress(4, passi, "Leggo il bollettino valanghe")
-        if vuole_valanghe and zona_valanghe:
+            if vuole_valanghe and id_zona:
+                try:
+                    provider = caaml.provider_per_zona(id_zona)
+                    bollettino = await caaml.leggi_bollettino(risorse, zona_id=id_zona, provider=provider)
+                    fonti_v.append(caaml.PROVIDER[provider]["attribuzione"])
+                except ErroreSentieri as exc:
+                    log.warning("bollettino non disponibile: %s", exc)
+                if bollettino is None:
+                    buchi_v.append(
+                        SegnaleAttenzione(
+                            categoria="valanghe",
+                            severita="attenzione",
+                            messaggio="Bollettino non recuperato: consultare il sito ufficiale prima di partire.",
+                        )
+                    )
+            await _avanza("Zona e bollettino valanghe")
+            return zona, bollettino, buchi_v, fonti_v
+
+        async def _meteo() -> list[MeteoQuota]:
+            if centro is None:
+                return []
             try:
-                provider = caaml.provider_per_zona(zona_valanghe)
-                bollettino = await caaml.leggi_bollettino(risorse, zona_id=zona_valanghe, provider=provider)
-                fonti.append(caaml.PROVIDER[provider]["attribuzione"])
-            except ErroreSentieri as exc:
-                log.warning("bollettino non disponibile: %s", exc)
+                return await meteo.previsione(
+                    risorse,
+                    lat=centro.lat,
+                    lon=centro.lon,
+                    quota_m=quota_riferimento_m,
+                    data=giorno,
+                )
+            finally:
+                await _avanza("Meteo di quota")
 
-        await ctx.report_progress(5, passi, "Scarico il meteo")
-        previsioni: list[MeteoQuota] = []
-        if sentiero.centro:
-            previsioni = await meteo.previsione(
-                risorse,
-                lat=sentiero.centro.lat,
-                lon=sentiero.centro.lon,
-                quota_m=quota_riferimento_m,
-                data=giorno,
-            )
+        await ctx.report_progress(1 + completati, passi, "Raccolgo rifugi, valanghe e meteo in parallelo")
+        async with asyncio.TaskGroup() as gruppo:
+            t_ricoveri = gruppo.create_task(_ricoveri())
+            t_valanghe = gruppo.create_task(_valanghe())
+            t_meteo = gruppo.create_task(_meteo())
+
+        ricoveri, buchi_ricoveri = t_ricoveri.result()
+        zona, bollettino, buchi_valanghe, fonti_valanghe = t_valanghe.result()
+        previsioni = t_meteo.result()
+        buchi.extend(buchi_ricoveri)
+        fonti.extend(fonti_valanghe)
 
         segnali = _segnali(
             sentiero.difficolta_cai,
@@ -413,14 +455,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             visibilita=sentiero.visibilita,
         )
         segnali.extend(buchi)
-        if vuole_valanghe and zona_valanghe and bollettino is None:
-            segnali.append(
-                SegnaleAttenzione(
-                    categoria="valanghe",
-                    severita="attenzione",
-                    messaggio="Bollettino non recuperato: consultare il sito ufficiale prima di partire.",
-                )
-            )
+        segnali.extend(buchi_valanghe)
 
         await ctx.report_progress(passi, passi, "Fatto")
         return ValutazioneGita(

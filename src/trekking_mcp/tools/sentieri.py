@@ -52,8 +52,22 @@ async def esegui_sentieri_verso_localita(
     testo = testo_da_toponimo(nome)
     sud, ovest, nord, est = riquadro_intorno(localita.coord.lat, localita.coord.lon, raggio_km)
     avvisi: list[str] = []
+    ricoveri: list[Ricovero] = []
     try:
-        grezzi = await overpass.cerca_sentieri(risorse, sud=sud, ovest=ovest, nord=nord, est=est, testo=testo)
+        if includi_ricoveri:
+            grezzi, ricoveri = await overpass.cerca_sentieri_e_ricoveri(
+                risorse,
+                sud=sud,
+                ovest=ovest,
+                nord=nord,
+                est=est,
+                lat=localita.coord.lat,
+                lon=localita.coord.lon,
+                raggio_m=int(raggio_km * 1000),
+                testo=testo,
+            )
+        else:
+            grezzi = await overpass.cerca_sentieri(risorse, sud=sud, ovest=ovest, nord=nord, est=est, testo=testo)
     except FonteNonDisponibile as exc:
         return SentieriVersoLocalita(
             localita=localita,
@@ -62,17 +76,6 @@ async def esegui_sentieri_verso_localita(
             avvisi=[exc.messaggio_utente()],
         )
     sentieri = ordina_sentieri_per_distanza(grezzi, lat=localita.coord.lat, lon=localita.coord.lon, limite=limite)
-    ricoveri: list[Ricovero] = []
-    if includi_ricoveri:
-        try:
-            ricoveri = await overpass.cerca_ricoveri(
-                risorse,
-                lat=localita.coord.lat,
-                lon=localita.coord.lon,
-                raggio_m=int(raggio_km * 1000),
-            )
-        except FonteNonDisponibile as exc:
-            avvisi.append(exc.messaggio_utente())
     return SentieriVersoLocalita(localita=localita, sentieri=sentieri, ricoveri=ricoveri, avvisi=avvisi)
 
 

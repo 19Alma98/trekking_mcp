@@ -20,7 +20,12 @@ log = logging.getLogger(__name__)
 
 
 class Limitatore:
-    """Garantisce un intervallo minimo fra richieste consecutive."""
+    """Garantisce un intervallo minimo fra richieste consecutive.
+
+    Si usa anche come context manager asincrono (`guardia` di `ClientHttp.json`):
+    cosi' l'intervallo si paga solo per le richieste che escono davvero in
+    rete, non per le risposte servite dalla cache.
+    """
 
     def __init__(self, intervallo_s: float) -> None:
         self._intervallo = intervallo_s
@@ -33,6 +38,12 @@ class Limitatore:
             if trascorso < self._intervallo:
                 await asyncio.sleep(self._intervallo - trascorso)
             self._ultima = time.monotonic()
+
+    async def __aenter__(self) -> None:
+        await self.attendi()
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
 
 
 def _quota(extratags: NominatimExtratags | None) -> int | None:
@@ -73,26 +84,27 @@ async def cerca(
         viewbox = f"{ovest},{nord},{est},{sud}"
         bounded = 0
 
-    async def _richiedi(*, solo_montagna_eff: bool, bounded_eff: int) -> list[Localita]:
-        await risorse.nominatim.attendi()
-        grezzo = await risorse.http.json(
-            "GET",
-            risorse.config.nominatim_url,
-            fonte="nominatim",
-            ttl_s=risorse.config.ttl_nominatim_s,
-            params={
-                "q": nome,
-                "format": "jsonv2",
-                "limit": max(limite * 3, 10),
-                "extratags": 1,
-                "countrycodes": "it,ch,fr,at,si",
-                "viewbox": viewbox,
-                "bounded": bounded_eff,
-                "accept-language": LINGUA_DEFAULT,
-            },
-        )
+    grezzo = await risorse.http.json(
+        "GET",
+        risorse.config.nominatim_url,
+        fonte="nominatim",
+        ttl_s=risorse.config.ttl_nominatim_s,
+        guardia=risorse.nominatim,
+        params={
+            "q": nome,
+            "format": "jsonv2",
+            "limit": max(limite * 3, 10),
+            "extratags": 1,
+            "countrycodes": "it,ch,fr,at,si",
+            "viewbox": viewbox,
+            "bounded": bounded,
+            "accept-language": LINGUA_DEFAULT,
+        },
+    )
+    voci = cast(list[NominatimResult], grezzo) if isinstance(grezzo, list) else []
+
+    def _filtra(*, solo_montagna_eff: bool) -> list[Localita]:
         risultati: list[Localita] = []
-        voci = cast(list[NominatimResult], grezzo) if isinstance(grezzo, list) else []
         for voce in voci:
             tipo = voce.get("type")
             if solo_montagna_eff and tipo not in TIPI_UTILI:
@@ -119,7 +131,9 @@ async def cerca(
             risultati.sort(key=lambda loc: distanza_km(lat, lon, loc.coord.lat, loc.coord.lon))
         return risultati[:limite]
 
-    risultati = await _richiedi(solo_montagna_eff=solo_montagna, bounded_eff=bounded)
+    # Il ripiego senza filtro sui tipi riusa la stessa risposta: la richiesta
+    # sarebbe identica, e rifarla costava un secondo di rate limit per nulla.
+    risultati = _filtra(solo_montagna_eff=solo_montagna)
     if not risultati and solo_montagna:
-        risultati = await _richiedi(solo_montagna_eff=False, bounded_eff=bounded)
+        risultati = _filtra(solo_montagna_eff=False)
     return risultati
