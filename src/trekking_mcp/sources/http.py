@@ -7,6 +7,7 @@ import logging
 import random
 import time
 from collections import OrderedDict
+from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -143,12 +144,18 @@ class ClientHttp:
         fonte: str,
         ttl_s: int | None = None,
         max_retry: int | None = None,
+        guardia: AbstractAsyncContextManager[Any] | None = None,
         **kwargs: Any,
     ) -> Any:
         """Esegue una richiesta e restituisce JSON, con cache e retry.
 
         Solleva `FonteNonDisponibile` (mai un'eccezione httpx2 grezza) cosi' il
         layer dei tool ha un solo tipo di errore da tradurre per il client.
+
+        `guardia` (un semaforo, un limitatore di frequenza) avvolge solo i
+        tentativi che vanno davvero in rete: un cache hit o un'attesa in
+        coalescing non la toccano, e le pause di backoff fra un tentativo e
+        l'altro la lasciano libera per gli altri chiamanti.
         """
         if self._client is None:
             await self.avvia()
@@ -159,7 +166,7 @@ class ClientHttp:
 
         if not usa_cache:
             return await self._richiedi(
-                metodo, url, fonte=fonte, ttl_s=None, chiave=chiave, max_retry=max_retry, **kwargs
+                metodo, url, fonte=fonte, ttl_s=None, chiave=chiave, max_retry=max_retry, guardia=guardia, **kwargs
             )
 
         while True:
@@ -200,6 +207,7 @@ class ClientHttp:
                 ttl_s=ttl_s,
                 chiave=chiave,
                 max_retry=max_retry,
+                guardia=guardia,
                 **kwargs,
             )
 
@@ -220,6 +228,7 @@ class ClientHttp:
         ttl_s: int | None,
         chiave: str,
         max_retry: int | None,
+        guardia: AbstractAsyncContextManager[Any] | None = None,
         **kwargs: Any,
     ) -> Any:
         """Fa la richiesta come capofila, pubblicando l'esito a chi si accoda.
@@ -230,7 +239,7 @@ class ClientHttp:
         """
         try:
             dati = await self._richiedi(
-                metodo, url, fonte=fonte, ttl_s=ttl_s, chiave=chiave, max_retry=max_retry, **kwargs
+                metodo, url, fonte=fonte, ttl_s=ttl_s, chiave=chiave, max_retry=max_retry, guardia=guardia, **kwargs
             )
         except asyncio.CancelledError:
             attesa.cancel()
@@ -256,6 +265,7 @@ class ClientHttp:
         ttl_s: int | None,
         chiave: str,
         max_retry: int | None,
+        guardia: AbstractAsyncContextManager[Any] | None = None,
         **kwargs: Any,
     ) -> Any:
         """Una richiesta con i suoi retry. Non consulta la cache: la popola."""
@@ -265,9 +275,10 @@ class ClientHttp:
         grezzo = self.config.max_retry if max_retry is None else max_retry
         tentativi = max(1, grezzo)
         for tentativo in range(tentativi):
-            avvio = time.perf_counter()
             try:
-                risposta = await self._client.request(metodo, url, **kwargs)
+                async with guardia if guardia is not None else nullcontext():
+                    avvio = time.perf_counter()
+                    risposta = await self._client.request(metodo, url, **kwargs)
                 self.metriche.chiamata(fonte, (time.perf_counter() - avvio) * 1000)
                 self.metriche.stato_http(fonte, risposta.status_code)
                 if risposta.status_code in (429, 502, 503, 504):

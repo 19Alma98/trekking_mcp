@@ -298,26 +298,50 @@ async def test_retry_aggiunge_jitter_senza_retry_after(httpx2_mock: respx.Router
     assert attese == [1.25]  # base 2**0=1 + jitter 0.25
 
 
-async def test_overpass_serializza_le_query_parallele(monkeypatch, risorse):
-    in_volo = 0
-    picco = 0
+async def _client_lento(monkeypatch, risorse, contatori: dict[str, int]):
+    """Sostituisce la richiesta di rete con una lenta che conta il parallelismo."""
+    import httpx2
 
-    async def _fake_json(*_a, **_k):
-        nonlocal in_volo, picco
-        in_volo += 1
-        picco = max(picco, in_volo)
+    await risorse.http.avvia()
+
+    async def _request(metodo, url, **_k):
+        contatori["in_volo"] += 1
+        contatori["picco"] = max(contatori["picco"], contatori["in_volo"])
+        contatori["chiamate"] += 1
         await asyncio.sleep(0.05)
-        in_volo -= 1
-        return {"elements": []}
+        contatori["in_volo"] -= 1
+        return httpx2.Response(200, json={"elements": []}, request=httpx2.Request(metodo, url))
 
-    monkeypatch.setattr(risorse.http, "json", _fake_json)
+    monkeypatch.setattr(risorse.http._client, "request", _request)
+
+
+async def test_overpass_serializza_le_query_parallele(monkeypatch, risorse):
+    contatori = {"in_volo": 0, "picco": 0, "chiamate": 0}
+    await _client_lento(monkeypatch, risorse, contatori)
 
     await asyncio.gather(
         overpass.cerca_sentieri(risorse, sud=45.0, ovest=7.0, nord=45.5, est=7.5),
         overpass.cerca_sentieri(risorse, sud=46.0, ovest=8.0, nord=46.5, est=8.5),
     )
 
-    assert picco == 1
+    assert contatori["chiamate"] == 2
+    assert contatori["picco"] == 1
+
+
+async def test_overpass_cache_hit_non_attende_il_semaforo(monkeypatch, risorse):
+    contatori = {"in_volo": 0, "picco": 0, "chiamate": 0}
+    await _client_lento(monkeypatch, risorse, contatori)
+    await overpass.cerca_sentieri(risorse, sud=45.0, ovest=7.0, nord=45.5, est=7.5)
+
+    async with risorse.overpass:
+        # Semaforo occupato (es. una query lenta di un altro tool): la risposta
+        # gia' in cache deve arrivare lo stesso, senza mettersi in coda.
+        esito = await asyncio.wait_for(
+            overpass.cerca_sentieri(risorse, sud=45.0, ovest=7.0, nord=45.5, est=7.5), timeout=0.5
+        )
+
+    assert esito == []
+    assert contatori["chiamate"] == 1
 
 
 async def test_la_cache_evita_la_seconda_chiamata(httpx2_mock: respx.Router, risorse):

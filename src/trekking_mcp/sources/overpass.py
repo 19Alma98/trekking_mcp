@@ -158,6 +158,34 @@ def _escape_regex(valore: str) -> str:
     return escape(re.escape(valore[:OVERPASS_TESTO_MAX_LEN]))
 
 
+def _selettore_sentieri(
+    *,
+    sud: float,
+    ovest: float,
+    nord: float,
+    est: float,
+    ref: str | None = None,
+    operatore: str | None = None,
+    testo: str | None = None,
+) -> str:
+    filtri = ['["route"="hiking"]', '["type"="route"]']
+    if ref:
+        filtri.append(f'["ref"="{escape(ref)}"]')
+    if operatore:
+        filtri.append(f'["operator"~"{escape(pattern_operatore(operatore))}",i]')
+    if testo and testo.strip():
+        filtri.append(f'[~"^(name|from|to|description)$"~"{_escape_regex(testo.strip())}",i]')
+    return f"relation{''.join(filtri)}({bbox(sud, ovest, nord, est)});"
+
+
+def _selettori_ricoveri(*, lat: float, lon: float, raggio_m: int) -> str:
+    return (
+        f'node["tourism"~"^(alpine_hut|wilderness_hut)$"](around:{raggio_m},{lat},{lon});'
+        + f'way["tourism"~"^(alpine_hut|wilderness_hut)$"](around:{raggio_m},{lat},{lon});'
+        + f'node["amenity"="shelter"]["shelter_type"="basic_hut"](around:{raggio_m},{lat},{lon});'
+    )
+
+
 def query_sentieri(
     config: Config,
     *,
@@ -170,16 +198,8 @@ def query_sentieri(
     testo: str | None = None,
 ) -> str:
     """Costruisce la query QL per le relation escursionistiche in un riquadro."""
-    filtri = ['["route"="hiking"]', '["type"="route"]']
-    if ref:
-        filtri.append(f'["ref"="{escape(ref)}"]')
-    if operatore:
-        filtri.append(f'["operator"~"{escape(pattern_operatore(operatore))}",i]')
-    if testo and testo.strip():
-        filtri.append(f'[~"^(name|from|to|description)$"~"{_escape_regex(testo.strip())}",i]')
-
-    catena = "".join(filtri)
-    return intestazione(config) + f"relation{catena}({bbox(sud, ovest, nord, est)});" + "out tags center;"
+    selettore = _selettore_sentieri(sud=sud, ovest=ovest, nord=nord, est=est, ref=ref, operatore=operatore, testo=testo)
+    return intestazione(config) + selettore + "out tags center;"
 
 
 def query_ricoveri(config: Config, *, lat: float, lon: float, raggio_m: int) -> str:
@@ -187,9 +207,34 @@ def query_ricoveri(config: Config, *, lat: float, lon: float, raggio_m: int) -> 
     return (
         intestazione(config)
         + "("
-        + f'node["tourism"~"^(alpine_hut|wilderness_hut)$"](around:{raggio_m},{lat},{lon});'
-        + f'way["tourism"~"^(alpine_hut|wilderness_hut)$"](around:{raggio_m},{lat},{lon});'
-        + f'node["amenity"="shelter"]["shelter_type"="basic_hut"](around:{raggio_m},{lat},{lon});'
+        + _selettori_ricoveri(lat=lat, lon=lon, raggio_m=raggio_m)
+        + ");"
+        + "out tags center;"
+    )
+
+
+def query_sentieri_e_ricoveri(
+    config: Config,
+    *,
+    sud: float,
+    ovest: float,
+    nord: float,
+    est: float,
+    lat: float,
+    lon: float,
+    raggio_m: int,
+    testo: str | None = None,
+) -> str:
+    """Sentieri nel riquadro e ricoveri nel raggio, in un'unica query.
+
+    Overpass e' la fonte lenta (e serializzata dal semaforo): due query in fila
+    pagano due volte coda e round-trip. L'unione le paga una volta sola.
+    """
+    return (
+        intestazione(config)
+        + "("
+        + _selettore_sentieri(sud=sud, ovest=ovest, nord=nord, est=est, testo=testo)
+        + _selettori_ricoveri(lat=lat, lon=lon, raggio_m=raggio_m)
         + ");"
         + "out tags center;"
     )
@@ -252,18 +297,20 @@ def polilinea(elemento: OverpassElement) -> list[Coord]:
 
 
 async def esegui(risorse: Risorse, ql: str, *, ttl_s: int | None = None) -> OverpassResponse:
-    async with risorse.overpass:
-        return cast(
-            OverpassResponse,
-            await risorse.http.json(
-                "POST",
-                risorse.config.overpass_url,
-                fonte="overpass",
-                ttl_s=ttl_s if ttl_s is not None else risorse.config.ttl_overpass_s,
-                max_retry=2,
-                data={"data": ql},
-            ),
-        )
+    """Esegue una query QL. Il semaforo Overpass vale solo per le richieste in rete:
+    un cache hit non resta in coda dietro una query lenta di un altro tool."""
+    return cast(
+        OverpassResponse,
+        await risorse.http.json(
+            "POST",
+            risorse.config.overpass_url,
+            fonte="overpass",
+            ttl_s=ttl_s if ttl_s is not None else risorse.config.ttl_overpass_s,
+            max_retry=2,
+            guardia=risorse.overpass,
+            data={"data": ql},
+        ),
+    )
 
 
 async def cerca_sentieri(
@@ -289,6 +336,35 @@ async def cerca_sentieri(
 async def cerca_ricoveri(risorse: Risorse, *, lat: float, lon: float, raggio_m: int) -> list[Ricovero]:
     dati = await esegui(risorse, query_ricoveri(risorse.config, lat=lat, lon=lon, raggio_m=raggio_m))
     return [r for el in dati.get("elements", []) if el.get("tags") and (r := ricovero_da_element(el)) is not None]
+
+
+async def cerca_sentieri_e_ricoveri(
+    risorse: Risorse,
+    *,
+    sud: float,
+    ovest: float,
+    nord: float,
+    est: float,
+    lat: float,
+    lon: float,
+    raggio_m: int,
+    testo: str | None = None,
+) -> tuple[list[Sentiero], list[Ricovero]]:
+    """Sentieri e ricoveri con un solo round-trip verso Overpass."""
+    dati = await esegui(
+        risorse,
+        query_sentieri_e_ricoveri(
+            risorse.config, sud=sud, ovest=ovest, nord=nord, est=est, lat=lat, lon=lon, raggio_m=raggio_m, testo=testo
+        ),
+    )
+    sentieri: list[Sentiero] = []
+    ricoveri: list[Ricovero] = []
+    for el in dati.get("elements", []):
+        if el.get("type") == "relation":
+            sentieri.append(sentiero_da_relation(el))
+        elif el.get("tags") and (r := ricovero_da_element(el)) is not None:
+            ricoveri.append(r)
+    return sentieri, ricoveri
 
 
 async def leggi_sentiero(risorse: Risorse, osm_relation_id: int) -> Sentiero | None:

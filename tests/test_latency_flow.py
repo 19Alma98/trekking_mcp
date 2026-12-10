@@ -106,7 +106,6 @@ def test_testo_da_toponimo_usa_ultima_parola_significativa():
 
 
 async def test_esegui_sentieri_verso_localita(httpx2_mock: respx.Router, monkeypatch, risorse):
-    import httpx
 
     from trekking_mcp.tools.sentieri import esegui_sentieri_verso_localita
 
@@ -125,36 +124,25 @@ async def test_esegui_sentieri_verso_localita(httpx2_mock: respx.Router, monkeyp
             }
         ],
     )
-    httpx2_mock.post(url__startswith="https://overpass-api.de").mock(
-        side_effect=[
-            httpx.Response(
-                200,
-                json={
-                    "elements": [
-                        {
-                            "type": "relation",
-                            "id": 100,
-                            "tags": {"ref": "C19", "name": "verso Mucrone"},
-                            "center": {"lat": 45.60, "lon": 7.96},
-                        }
-                    ]
+    rotta_overpass = httpx2_mock.post(url__startswith="https://overpass-api.de").respond(
+        200,
+        json={
+            "elements": [
+                {
+                    "type": "relation",
+                    "id": 100,
+                    "tags": {"ref": "C19", "name": "verso Mucrone"},
+                    "center": {"lat": 45.60, "lon": 7.96},
                 },
-            ),
-            httpx.Response(
-                200,
-                json={
-                    "elements": [
-                        {
-                            "type": "node",
-                            "id": 50,
-                            "lat": 45.60,
-                            "lon": 7.96,
-                            "tags": {"tourism": "alpine_hut", "name": "Rifugio"},
-                        }
-                    ]
+                {
+                    "type": "node",
+                    "id": 50,
+                    "lat": 45.60,
+                    "lon": 7.96,
+                    "tags": {"tourism": "alpine_hut", "name": "Rifugio"},
                 },
-            ),
-        ]
+            ]
+        },
     )
 
     class _Ctx:
@@ -176,6 +164,7 @@ async def test_esegui_sentieri_verso_localita(httpx2_mock: respx.Router, monkeyp
     assert out.sentieri[0].ref == "C19"
     assert out.sentieri[0].distanza_km is not None
     assert len(out.ricoveri) == 1
+    assert rotta_overpass.call_count == 1, "sentieri e ricoveri in un solo round-trip"
 
 
 async def test_esegui_sentieri_verso_overpass_giu_restituisce_localita(monkeypatch, risorse):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from itertools import pairwise
 from typing import TYPE_CHECKING
@@ -57,9 +58,7 @@ async def quote(risorse: Risorse, punti: list[Coord]) -> list[float | None]:
     if not punti:
         return []
 
-    risultato: list[float | None] = []
-    for inizio in range(0, len(punti), PUNTI_PER_RICHIESTA):
-        blocco = punti[inizio : inizio + PUNTI_PER_RICHIESTA]
+    async def _blocco(blocco: list[Coord]) -> list[float | None]:
         dati = await risorse.http.json(
             "GET",
             risorse.config.elevazione_url,
@@ -71,10 +70,13 @@ async def quote(risorse: Risorse, punti: list[Coord]) -> list[float | None]:
             },
         )
         elevazioni = dati.get("elevation") or []
-        for i in range(len(blocco)):
-            risultato.append(elevazioni[i] if i < len(elevazioni) else None)
+        return [elevazioni[i] if i < len(elevazioni) else None for i in range(len(blocco))]
 
-    return risultato
+    # I blocchi sono indipendenti (al massimo MAX_PUNTI_QUOTE / PUNTI_PER_RICHIESTA):
+    # in parallelo il profilo costa un round-trip invece di tre.
+    blocchi = [punti[i : i + PUNTI_PER_RICHIESTA] for i in range(0, len(punti), PUNTI_PER_RICHIESTA)]
+    esiti = await asyncio.gather(*(_blocco(b) for b in blocchi))
+    return [quota for esito in esiti for quota in esito]
 
 
 def _dislivelli(quote_m: list[float], soglia_m: float = 5.0) -> tuple[int, int]:
