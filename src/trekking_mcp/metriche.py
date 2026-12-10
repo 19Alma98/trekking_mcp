@@ -43,6 +43,10 @@ class SintesiFonte(BaseModel):
             "aspettato chi ce lo stava mettendo."
         ),
     )
+    failover: int = Field(
+        default=0,
+        description="Passaggi a un server di riserva dopo un errore del server in uso",
+    )
     latenza: Latenze
 
 
@@ -69,6 +73,7 @@ class _StatFonte:
     cache_hit: int = 0
     cache_miss: int = 0
     coalescing: int = 0
+    failover: int = 0
     latenze_ms: deque[float] = field(default_factory=lambda: deque(maxlen=CAMPIONI_LATENZA))
 
     def sintesi(self) -> SintesiFonte:
@@ -84,6 +89,7 @@ class _StatFonte:
             cache_miss=self.cache_miss,
             cache_hit_rate=round(self.cache_hit / letture, 3) if letture else None,
             coalescing=self.coalescing,
+            failover=self.failover,
             latenza=Latenze(
                 p50_ms=round(_percentile(campioni, 0.50)),
                 p95_ms=round(_percentile(campioni, 0.95)),
@@ -120,6 +126,9 @@ class Metriche:
         stat = self._stat(fonte)
         stat.chiamate += 1
         stat.latenze_ms.append(durata_ms)
+
+    def failover(self, fonte: str) -> None:
+        self._stat(fonte).failover += 1
 
     def retry(self, fonte: str) -> None:
         self._stat(fonte).retry += 1

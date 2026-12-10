@@ -7,6 +7,7 @@ import logging
 import random
 import time
 from collections import OrderedDict
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -15,7 +16,7 @@ from typing import Any
 import httpx2
 
 from trekking_mcp.config import Config
-from trekking_mcp.constants import RETRY_AFTER_MAX_S
+from trekking_mcp.constants import ESCLUSIONE_ENDPOINT_S, RETRY_AFTER_MAX_S
 from trekking_mcp.errors import FonteNonDisponibile
 from trekking_mcp.metriche import Metriche
 
@@ -121,6 +122,8 @@ class ClientHttp:
         self._in_volo: dict[str, asyncio.Future[Any]] = {}
         self._coalescing = asyncio.Lock()
         self._avvio = asyncio.Lock()
+        self._esclusi: dict[str, float] = {}
+        """URL che hanno appena fallito -> istante (monotonic) fino a cui stanno in fondo alla fila."""
 
     async def avvia(self) -> None:
         async with self._avvio:
@@ -145,6 +148,7 @@ class ClientHttp:
         ttl_s: int | None = None,
         max_retry: int | None = None,
         guardia: AbstractAsyncContextManager[Any] | None = None,
+        riserve: Sequence[str] = (),
         **kwargs: Any,
     ) -> Any:
         """Esegue una richiesta e restituisce JSON, con cache e retry.
@@ -156,6 +160,10 @@ class ClientHttp:
         tentativi che vanno davvero in rete: un cache hit o un'attesa in
         coalescing non la toccano, e le pause di backoff fra un tentativo e
         l'altro la lasciano libera per gli altri chiamanti.
+
+        `riserve` sono URL alternativi che servono la stessa API (mirror). Su un
+        errore ritentabile si passa subito al successivo, senza backoff; la
+        chiave di cache resta quella di `url`, qualunque server abbia risposto.
         """
         if self._client is None:
             await self.avvia()
@@ -166,7 +174,15 @@ class ClientHttp:
 
         if not usa_cache:
             return await self._richiedi(
-                metodo, url, fonte=fonte, ttl_s=None, chiave=chiave, max_retry=max_retry, guardia=guardia, **kwargs
+                metodo,
+                url,
+                fonte=fonte,
+                ttl_s=None,
+                chiave=chiave,
+                max_retry=max_retry,
+                guardia=guardia,
+                riserve=riserve,
+                **kwargs,
             )
 
         while True:
@@ -208,6 +224,7 @@ class ClientHttp:
                 chiave=chiave,
                 max_retry=max_retry,
                 guardia=guardia,
+                riserve=riserve,
                 **kwargs,
             )
 
@@ -229,6 +246,7 @@ class ClientHttp:
         chiave: str,
         max_retry: int | None,
         guardia: AbstractAsyncContextManager[Any] | None = None,
+        riserve: Sequence[str] = (),
         **kwargs: Any,
     ) -> Any:
         """Fa la richiesta come capofila, pubblicando l'esito a chi si accoda.
@@ -239,7 +257,15 @@ class ClientHttp:
         """
         try:
             dati = await self._richiedi(
-                metodo, url, fonte=fonte, ttl_s=ttl_s, chiave=chiave, max_retry=max_retry, guardia=guardia, **kwargs
+                metodo,
+                url,
+                fonte=fonte,
+                ttl_s=ttl_s,
+                chiave=chiave,
+                max_retry=max_retry,
+                guardia=guardia,
+                riserve=riserve,
+                **kwargs,
             )
         except asyncio.CancelledError:
             attesa.cancel()
@@ -256,6 +282,19 @@ class ClientHttp:
                 if self._in_volo.get(chiave) is attesa:
                     self._in_volo.pop(chiave, None)
 
+    def _ordine_endpoint(self, url: str, riserve: Sequence[str]) -> list[str]:
+        """Server da provare: prima quelli sani nell'ordine dato, poi quelli esclusi.
+
+        Un server escluso non viene scartato: se falliscono tutti, si riprova
+        anche lui piuttosto che arrendersi senza tentare.
+        """
+        candidati = list(dict.fromkeys([url, *riserve]))
+        adesso = time.monotonic()
+        return sorted(candidati, key=lambda u: self._esclusi.get(u, 0.0) > adesso)
+
+    def _escludi(self, url: str, secondi: float) -> None:
+        self._esclusi[url] = time.monotonic() + secondi
+
     async def _richiedi(
         self,
         metodo: str,
@@ -266,19 +305,32 @@ class ClientHttp:
         chiave: str,
         max_retry: int | None,
         guardia: AbstractAsyncContextManager[Any] | None = None,
+        riserve: Sequence[str] = (),
         **kwargs: Any,
     ) -> Any:
-        """Una richiesta con i suoi retry. Non consulta la cache: la popola."""
+        """Una richiesta con i suoi retry. Non consulta la cache: la popola.
+
+        Con un solo server: `max_retry` tentativi con backoff, come sempre.
+        Con delle riserve: i tentativi sono almeno tanti quanti i server; dopo un
+        errore si passa al server successivo senza attendere, e il backoff si
+        paga solo quando si torna al primo della lista. Il server che ha fallito
+        resta in fondo alla fila per `ESCLUSIONE_ENDPOINT_S` (o per quanto chiede
+        il suo `Retry-After`), cosi' le richieste successive non ripagano il suo
+        timeout.
+        """
         assert self._client is not None
 
+        endpoint = self._ordine_endpoint(url, riserve)
+        multipli = len(endpoint) > 1
         ultimo_errore: Exception | None = None
         grezzo = self.config.max_retry if max_retry is None else max_retry
-        tentativi = max(1, grezzo)
+        tentativi = max(1, grezzo, len(endpoint))
         for tentativo in range(tentativi):
+            corrente = endpoint[tentativo % len(endpoint)]
             try:
                 async with guardia if guardia is not None else nullcontext():
                     avvio = time.perf_counter()
-                    risposta = await self._client.request(metodo, url, **kwargs)
+                    risposta = await self._client.request(metodo, corrente, **kwargs)
                 self.metriche.chiamata(fonte, (time.perf_counter() - avvio) * 1000)
                 self.metriche.stato_http(fonte, risposta.status_code)
                 if risposta.status_code in (429, 502, 503, 504):
@@ -286,10 +338,20 @@ class ClientHttp:
                         f"HTTP {risposta.status_code}", request=risposta.request, response=risposta
                     )
                 if 400 <= risposta.status_code < 500:
-                    self.metriche.errore(fonte)
-                    raise FonteNonDisponibile(fonte=fonte, dettaglio=f"HTTP {risposta.status_code} (errore definitivo)")
+                    # Un 400 e' la richiesta a essere sbagliata: un altro server
+                    # risponderebbe uguale. Gli altri 4xx (403, 408...) possono
+                    # dipendere dal singolo server, e con delle riserve si prova oltre.
+                    if not multipli or risposta.status_code == 400:
+                        self.metriche.errore(fonte)
+                        raise FonteNonDisponibile(
+                            fonte=fonte, dettaglio=f"HTTP {risposta.status_code} (errore definitivo)"
+                        )
+                    raise httpx2.HTTPStatusError(
+                        f"HTTP {risposta.status_code}", request=risposta.request, response=risposta
+                    )
                 risposta.raise_for_status()
                 dati = risposta.json()
+                self._esclusi.pop(corrente, None)
                 if ttl_s is not None:
                     await self.cache.set(chiave, dati, ttl_s, peso=len(risposta.content))
                 return dati
@@ -299,7 +361,11 @@ class ClientHttp:
                 if isinstance(exc, httpx2.HTTPStatusError) and exc.response is not None:
                     retry_after = secondi_retry_after(exc.response)
 
-                if retry_after is not None and retry_after > RETRY_AFTER_MAX_S:
+                ultimo = tentativo == tentativi - 1
+                if multipli:
+                    self._escludi(corrente, max(ESCLUSIONE_ENDPOINT_S, retry_after or 0.0))
+
+                if retry_after is not None and retry_after > RETRY_AFTER_MAX_S and (not multipli or ultimo):
                     self.metriche.errore(fonte)
                     raise FonteNonDisponibile(
                         fonte=fonte,
@@ -307,17 +373,27 @@ class ClientHttp:
                         f"{RETRY_AFTER_MAX_S:.0f}s: non resto in attesa",
                     ) from exc
 
-                if tentativo < tentativi - 1:
-                    attesa = ritardo_retry(tentativo, retry_after)
-                    self.metriche.retry(fonte)
-                    log.warning(
-                        "%s: tentativo %d fallito (%s), riprovo tra %.1fs",
-                        fonte,
-                        tentativo + 1,
-                        exc,
-                        attesa,
-                    )
-                    await asyncio.sleep(attesa)
+                if ultimo:
+                    break
+
+                prossimo = endpoint[(tentativo + 1) % len(endpoint)]
+                if prossimo != corrente and (tentativo + 1) % len(endpoint) != 0:
+                    self.metriche.failover(fonte)
+                    log.warning("%s: %s fallito (%s), passo a %s", fonte, corrente, exc, prossimo)
+                    continue
+
+                giro = tentativo // len(endpoint)
+                breve = retry_after if retry_after is not None and retry_after <= RETRY_AFTER_MAX_S else None
+                attesa = ritardo_retry(giro, breve)
+                self.metriche.retry(fonte)
+                log.warning(
+                    "%s: tentativo %d fallito (%s), riprovo tra %.1fs",
+                    fonte,
+                    tentativo + 1,
+                    exc,
+                    attesa,
+                )
+                await asyncio.sleep(attesa)
 
         self.metriche.errore(fonte)
         raise FonteNonDisponibile(fonte=fonte, dettaglio=str(ultimo_errore)) from ultimo_errore

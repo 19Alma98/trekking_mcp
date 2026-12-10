@@ -28,6 +28,23 @@ HOST_LOCALI = frozenset({"127.0.0.1", "localhost", "::1"})
 
 OVERPASS_URL_DEFAULT = "https://overpass-api.de/api/interpreter"
 
+# Istanze pubbliche usate come riserva quando la principale e' giu' o satura.
+# Stessi dati OSM e stessa sintassi QL; ognuna ha le sue regole d'uso, e la
+# lista va ricontrollata sulla wiki OSM ("Overpass API", sezione istanze).
+# Escluse di proposito: overpass.osm.ch (solo dati svizzeri) e l'istanza
+# maps.mail.ru (VK), per privacy e affidabilita'.
+OVERPASS_RISERVE_DEFAULT = (
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+)
+
+# Timeout di una singola richiesta Overpass. Piu' corto di HTTP_TIMEOUT perche'
+# con le riserve conviene cambiare server presto invece di aspettarne uno lento.
+OVERPASS_TIMEOUT_DEFAULT_S = 20.0
+
+# Per quanto un server che ha appena fallito viene messo in fondo alla fila.
+ESCLUSIONE_ENDPOINT_S = 120.0
+
 HTTP_RATE_LIMIT_RPM_DEFAULT = 30
 HTTP_RATE_LIMIT_BURST_DEFAULT = 10
 HTTP_RATE_LIMIT_MAX_KEYS_DEFAULT = 4096

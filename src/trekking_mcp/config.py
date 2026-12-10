@@ -9,6 +9,8 @@ from trekking_mcp.constants import (
     HTTP_RATE_LIMIT_MAX_KEYS_DEFAULT,
     HTTP_RATE_LIMIT_RPM_DEFAULT,
     OVERPASS_MARGINE_TIMEOUT_S,
+    OVERPASS_RISERVE_DEFAULT,
+    OVERPASS_TIMEOUT_DEFAULT_S,
     OVERPASS_URL_DEFAULT,
     TERRITORI_DEFAULT,
     UA_DEFAULT,
@@ -35,6 +37,13 @@ class Config:
     """Configurazione del server, letta dall'ambiente al momento dell'istanza."""
 
     overpass_url: str = field(default_factory=lambda: os.getenv("OVERPASS_URL", OVERPASS_URL_DEFAULT))
+    overpass_riserve: tuple[str, ...] = field(
+        default_factory=lambda: _elenco_env("OVERPASS_RISERVE", OVERPASS_RISERVE_DEFAULT)
+    )
+    """Server Overpass di riserva, in ordine. `OVERPASS_RISERVE=""` le disattiva."""
+    overpass_timeout_s: float = field(
+        default_factory=lambda: float(os.getenv("OVERPASS_TIMEOUT", str(OVERPASS_TIMEOUT_DEFAULT_S)))
+    )
     aineva_url: str = field(default_factory=lambda: os.getenv("AINEVA_CAAML_URL", "https://bollettini.aineva.it"))
     slf_url: str = field(default_factory=lambda: os.getenv("SLF_CAAML_URL", "https://aws.slf.ch/api/bulletin/caaml"))
     meteo_url: str = field(default_factory=lambda: os.getenv("METEO_URL", "https://api.open-meteo.com/v1/forecast"))
@@ -84,10 +93,20 @@ class Config:
     )
     http_trust_proxy: bool = field(default_factory=lambda: _bool_env("HTTP_TRUST_PROXY", False))
 
+    @property
+    def overpass_urls(self) -> tuple[str, ...]:
+        """Il server principale seguito dalle riserve."""
+        return (self.overpass_url, *self.overpass_riserve)
+
     def __post_init__(self) -> None:
         """Clamp dei valori che altrimenti producono query o retry senza senso."""
         object.__setattr__(self, "max_retry", max(1, self.max_retry))
         object.__setattr__(self, "timeout_s", max(float(OVERPASS_MARGINE_TIMEOUT_S + 1), self.timeout_s))
+        object.__setattr__(
+            self, "overpass_timeout_s", max(float(OVERPASS_MARGINE_TIMEOUT_S + 1), self.overpass_timeout_s)
+        )
+        riserve = tuple(u for u in dict.fromkeys(self.overpass_riserve) if u and u != self.overpass_url)
+        object.__setattr__(self, "overpass_riserve", riserve)
         object.__setattr__(self, "ttl_overpass_s", max(0, self.ttl_overpass_s))
         object.__setattr__(self, "ttl_nominatim_s", max(0, self.ttl_nominatim_s))
         object.__setattr__(self, "ttl_bollettino_s", max(0, self.ttl_bollettino_s))

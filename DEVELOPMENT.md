@@ -737,6 +737,27 @@ dicono di chiamarli uno alla volta e di preferire i compositi. Non si rifiuta
 una chiamata perche' un'altra e' in volo — sarebbe fragile fra client e poco
 leggibile. Parallelizzare meteo / zona valanghe / bollettino resta lecito.
 
+### 3.37 Server Overpass di riserva
+
+`overpass-api.de` e' spesso saturo (429, 504) o lento. Il client prova il
+principale (`OVERPASS_URL`) e poi le riserve (`OVERPASS_RISERVE`, elenco
+separato da virgole; vuoto per disattivarle). Default: `overpass.kumi.systems`
+e `overpass.private.coffee`. Esclusi di proposito `overpass.osm.ch` (solo dati
+svizzeri) e l'istanza VK/mail.ru.
+
+- Su timeout, errore di rete, 429, 5xx o 4xx diverso da 400 si passa **subito**
+  al server successivo, senza backoff. Un 400 e' la query a essere sbagliata:
+  si ferma li'.
+- Il server che fallisce va in fondo alla fila per 120 s (o per il suo
+  `Retry-After`, se piu' lungo): le query successive non ripagano il suo timeout.
+- La chiave di cache e' quella del principale, qualunque server abbia risposto.
+- `OVERPASS_TIMEOUT` (default 20 s) e' il timeout di un singolo tentativo, ed e'
+  anche il `[timeout:]` della query QL meno il margine: piu' corto di
+  `HTTP_TIMEOUT` perche' con le riserve conviene cambiare server presto.
+- Con `OVERPASS_RISERVE=""` il comportamento e' quello di prima: un server,
+  `max_retry` tentativi con backoff.
+- Il contatore `failover` in `metriche://` dice quante volte e' servita una riserva.
+
 I campi OSM incompleti (`difficolta_cai=sconosciuta`, `lunghezza_km` null) sono
 documentati nello `outputSchema` e, in `valuta_gita`, diventano `SegnaleAttenzione`
 quando l'assenza si presterebbe a un'interpretazione rassicurante.
@@ -810,7 +831,7 @@ l'interfaccia verso i client MCP, che e' la cosa che si rompe silenziosamente.
 | `sac_scale` spesso mancante o datato | Difficolta' sconosciuta | Mai degradata a "facile": resta `SCONOSCIUTA` e genera un segnale |
 | Ray casting sul bordo dei poligoni | Un punto esattamente sul confine puo' cadere di qua o di la' | Irrilevante: le micro-regioni confinanti hanno bollettini simili |
 | Cache dei perimetri per-processo, su disco condiviso | Piu' repliche scrivono lo stesso file | La scrittura e' atomica, quindi al peggio si riscarica |
-| Overpass pubblico (`overpass-api.de`) | Non regge carico multi-utente | **Scala, non protocollo**: mirror via `OVERPASS_URL` (§3.35); estratto locale fuori da questo repo |
+| Overpass pubblico (`overpass-api.de`) | Non regge carico multi-utente | Riserve pubbliche automatiche (§3.37); in produzione un mirror dedicato via `OVERPASS_URL`; estratto locale fuori da questo repo |
 | Solo previsione, nessun dato storico | Niente analisi retrospettive | Fuori scope |
 
 ### 5.1 Perche' la cache resta in memoria
@@ -866,8 +887,7 @@ aggiunto alla fine.
 - ~~Estratto OSM locale (Geofabrik → PostGIS) nel server MCP~~ — **scala, non
       protocollo.** Overpass resta la fonte; in produzione si punta `OVERPASS_URL`
       a un mirror. Un indice locale e' un altro servizio, non un primitivo MCP.
-- ~~Mirror Overpass nel codice~~ — **non si fa** oltre a `OVERPASS_URL` + warning;
-      vedi §3.35
+- [x] Server Overpass di riserva nel codice (`OVERPASS_RISERVE`): vedi §3.37
 
 ### Esplicitamente fuori scope
 Routing e tracce GPX, dati storici, previsione autonoma del pericolo valanghe,
