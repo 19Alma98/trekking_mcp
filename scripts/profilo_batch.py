@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["psycopg[binary]>=3.2"]
+# dependencies = [
+#   "trekking-mcp",
+#   "psycopg[binary]>=3.2",
+# ]
+#
+# [tool.uv.sources]
+# trekking-mcp = { path = "..", editable = true }
 # ///
 """Precomputa profili altimetrici DEM in `osm_cache.sentieri_profilo`.
 
@@ -14,6 +20,9 @@ In locale::
 
 Il workflow `.github/workflows/carica-osm.yml` lo lancia con `continue-on-error: true`
 per non far fallire il carico OSM se Open-Meteo limita le richieste.
+
+Lo script PEP 723 installa il pacchetto locale (`trekking-mcp`) oltre a psycopg:
+senza la source path, `uv run` crea un env isolato e l'import del job fallisce.
 """
 
 from __future__ import annotations
