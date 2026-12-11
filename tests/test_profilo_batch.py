@@ -1,5 +1,12 @@
-from trekking_mcp.jobs.profilo_batch import riga_da_profilo
+from trekking_mcp.jobs.profilo_batch import SQL_CANDIDATI, riga_da_profilo
 from trekking_mcp.models import Coord, ProfiloAltimetrico, PuntoQuotato
+
+
+def test_candidati_solo_senza_profilo():
+    """Un nuovo caricato_il non deve rimettere in coda tutta la cache."""
+    assert "caricato_il" not in SQL_CANDIDATI
+    assert "calcolato_il <" not in SQL_CANDIDATI
+    assert "p.osm_id IS NULL" in SQL_CANDIDATI
 
 
 def test_riga_profilo_da_aggregati():

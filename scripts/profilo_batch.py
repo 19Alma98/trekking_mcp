@@ -11,8 +11,8 @@
 # ///
 """Precomputa profili altimetrici DEM in `osm_cache.sentieri_profilo`.
 
-Dopo il caricamento OSM notturno, aggiorna i sentieri senza profilo o con
-profilo piu' vecchio di `osm.meta.caricato_il`. Usa Open-Meteo come il server MCP.
+Dopo il caricamento OSM notturno, calcola i profili solo per i sentieri ancora
+senza riga in cache (non ricalcola quelli gia' presenti). Usa Open-Meteo.
 
 In locale::
 

@@ -16,14 +16,15 @@ from trekking_mcp.sources import elevation
 
 log = logging.getLogger(__name__)
 
+# Solo sentieri senza riga in cache. Un nuovo carico OSM non invalida i profili
+# esistenti: il DEM non cambia con lo swap, e ricalcolare ~35k ogni notte e'
+# inutile. I profili orfani (osm_id spariti) li toglie SQL_CLEANUP_ORFANI.
 SQL_CANDIDATI = """
 SELECT s.osm_id, ST_AsGeoJSON(t.geom) AS geo
 FROM osm.sentieri s
 JOIN osm.sentieri_tracciato t ON t.osm_id = s.osm_id
 LEFT JOIN osm_cache.sentieri_profilo p ON p.osm_id = s.osm_id
-LEFT JOIN osm.meta m ON m.chiave = 'caricato_il'
 WHERE p.osm_id IS NULL
-   OR p.calcolato_il < (m.valore #>> '{}')::timestamptz
 LIMIT %s
 """
 
