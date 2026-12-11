@@ -48,6 +48,22 @@ Aggiungi questo blocco alla configurazione MCP:
 
 Poi chiedi qualcosa come: *«Che sentieri ci sono verso il Monte Rosso partendo da Oropa?»*
 
+### Ricerche piu' veloci con Supabase (facoltativo)
+
+Sentieri, rifugi e luoghi italiani possono arrivare da un database Supabase
+aggiornato ogni notte, invece che da Overpass: le ricerche passano da qualche
+secondo a pochi decimi. Se il database non risponde, il server torna da solo a
+Overpass. Basta aggiungere le due variabili al blocco sopra:
+
+```json
+"env": {
+  "TREKKING_MCP_SUPABASE_URL": "https://<progetto>.supabase.co",
+  "TREKKING_MCP_SUPABASE_KEY": "<chiave pubblica publishable/anon>"
+}
+```
+
+Come creare e popolare il database: [supabase/README.md](supabase/README.md).
+
 ## Tool
 
 | Tool | A cosa serve |
