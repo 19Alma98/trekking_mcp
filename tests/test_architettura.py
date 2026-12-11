@@ -18,7 +18,7 @@ LIVELLI = [
     },  # fondamenta: nessuna dipendenza interna
     {"models"},  # il contratto dati verso il client
     {"cache", "rate_limit", "sources"},  # gli adapter delle fonti + middleware di protocollo
-    {"tools", "resources", "prompts", "completamenti", "risorse"},  # la superficie MCP
+    {"tools", "resources", "prompts", "completamenti", "risorse", "jobs"},  # la superficie MCP
     {"server", "__main__"},  # il montaggio
 ]
 
