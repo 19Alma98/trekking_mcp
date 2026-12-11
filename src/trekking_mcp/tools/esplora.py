@@ -8,7 +8,7 @@ from pydantic import Field
 
 from trekking_mcp.errors import FonteNonDisponibile, NonTrovato, ParametriNonValidi, esigi_coppia_coord
 from trekking_mcp.geo import riquadro_intorno
-from trekking_mcp.models import Coord, EsploraZona, Localita
+from trekking_mcp.models import Coord, EsploraZona, Localita, Ricovero, Sentiero
 from trekking_mcp.risorse import Risorse
 from trekking_mcp.sources import nominatim, overpass
 from trekking_mcp.sources.cime import seleziona_cime
@@ -83,14 +83,14 @@ async def esegui_esplora_zona(
             None,
         )
 
-    async def gamba_sentieri() -> tuple[list, str | None]:
+    async def gamba_sentieri() -> tuple[list[Sentiero], str | None]:
         try:
             grezzi = await overpass.cerca_sentieri(risorse, sud=sud, ovest=ovest, nord=nord, est=est)
         except FonteNonDisponibile as exc:
             return [], exc.messaggio_utente()
         return ordina_sentieri_per_distanza(grezzi, lat=clat, lon=clon, limite=limite_sentieri), None
 
-    async def gamba_ricoveri() -> tuple[list, str | None]:
+    async def gamba_ricoveri() -> tuple[list[Ricovero], str | None]:
         if not includi_ricoveri:
             return [], None
         try:
