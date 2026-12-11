@@ -70,7 +70,8 @@ How to create and fill the database (in Italian): [supabase/README.md](supabase/
 |---|---|
 | `cerca_localita` | Place name to coordinates |
 | `cerca_sentieri` | Numbered trails around a point |
-| `sentieri_verso_localita` | From a place name: nearby trails and huts (recommended entry point) |
+| `esplora_zona` | Peaks, trails and huts around a point or place name (exploration) |
+| `sentieri_verso_localita` | From a place name: geocoding plus nearby trails and huts (named destination) |
 | `dettaglio_sentiero` | Details of a trail |
 | `profilo_altimetrico` | Length and elevation gain |
 | `cerca_ricoveri` | Huts, bivouacs and shelters |

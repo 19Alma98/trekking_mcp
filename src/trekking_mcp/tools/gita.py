@@ -208,8 +208,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "rifugi e bivacchi vicini, meteo di quota e, quando rilevante, bollettino "
             "valanghe della zona (in estate o con includi_valanghe=false puo' essere omesso). "
             "Restituisce fatti normalizzati e segnali di attenzione, NON un verdetto "
-            "vai/non-vai: la decisione resta a chi va in montagna. "
-            "Query Overpass: non chiamare in parallelo con altri tool OSM."
+            "vai/non-vai: la decisione resta a chi va in montagna."
         ),
     )
     async def valuta_gita(
@@ -238,8 +237,8 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             Field(
                 description=(
                     "Calcola dislivello e lunghezza reali scaricando la geometria completa. "
-                    "Molto piu' lento e soggetto a timeout su Overpass: attivalo solo se il "
-                    "dislivello serve davvero."
+                    "Molto piu' lento (geometria completa): attivalo solo se il dislivello "
+                    "serve davvero."
                 )
             ),
         ] = False,

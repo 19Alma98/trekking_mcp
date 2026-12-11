@@ -18,6 +18,7 @@ TOOL_ATTESI = {
     "bollettino_valanghe",
     "meteo_quota",
     "valuta_gita",
+    "esplora_zona",
 }
 
 
@@ -111,10 +112,14 @@ async def test_le_istruzioni_preferiscono_sentieri_verso_localita(mcp):
     assert "sentieri_verso_localita" in mcp.instructions
 
 
-async def test_le_istruzioni_sconsigliano_il_fan_out_overpass(mcp):
-    testo = (mcp.instructions or "").lower()
-    assert "overpass" in testo
-    assert "parallelo" in testo or "una alla volta" in testo
+async def test_le_istruzioni_preferiscono_esplora_zona(mcp):
+    assert "esplora_zona" in (mcp.instructions or "")
+
+
+async def test_le_istruzioni_spiegano_supabase_e_parallelismo(mcp):
+    testo = (mcp.instructions or "").casefold()
+    assert "supabase" in testo
+    assert "fallback" in testo or "paralle" in testo
 
 
 async def test_istruzioni_sconsigliano_filtro_operatore_cai(mcp):
@@ -137,14 +142,14 @@ async def test_le_istruzioni_indirizzano_ai_tool_di_lookup(mcp):
 async def test_istruzioni_valanghe_non_sempre(mcp):
     testo = (mcp.instructions or "").casefold()
     assert "includi_valanghe" in testo or "stagione" in testo
-    assert "avvisi" in testo or "degrad" in testo or "overpass_url" in testo
+    assert "avvisi" in testo or "fallback" in testo or "riprova" in testo
 
 
-async def test_cerca_sentieri_description_sconsiglia_il_parallelo_overpass(mcp):
+async def test_cerca_sentieri_description_preferisce_compositi(mcp):
     tool = next(t for t in await mcp.list_tools() if t.name == "cerca_sentieri")
-    testo = (tool.description or "").lower()
-    assert "overpass" in testo
-    assert "parallelo" in testo
+    testo = (tool.description or "").casefold()
+    assert "esplora_zona" in testo
+    assert "query overpass: non chiamare in parallelo" not in testo
 
 
 async def test_cerca_sentieri_description_spiega_osm_incompleto(mcp):

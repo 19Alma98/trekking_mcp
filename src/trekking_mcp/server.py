@@ -15,7 +15,7 @@ from trekking_mcp.config import Config
 from trekking_mcp.constants import SITO
 from trekking_mcp.rate_limit import RateLimitInbound
 from trekking_mcp.risorse import Risorse
-from trekking_mcp.tools import condizioni, gita, luoghi, sentieri
+from trekking_mcp.tools import condizioni, esplora, gita, luoghi, sentieri
 
 log = logging.getLogger(__name__)
 
@@ -39,16 +39,18 @@ Regole d'uso:
   non interpretarli, e rimanda sempre alla fonte.
 - Non emettere verdetti sulla fattibilita' di un'uscita. Fornisci i fatti.
 - Per una zona valanghe usa `zona_valanghe_da_coordinate` invece di indovinare
-  l'identificativo; per un toponimo usa `cerca_localita`.
-- Flusso tipico da localita' A a cima/luogo B: preferisci `sentieri_verso_localita`
-  (con coordinate di A in vicino_a_*), poi eventualmente `valuta_gita` o
-  `profilo_altimetrico` sul ref scelto. Evita catene lunghe di cerca + dettaglio
-  + profili in esplorazione.
-- Tool Overpass (`cerca_sentieri`, `dettaglio_sentiero`, `cerca_ricoveri`,
-  `profilo_altimetrico`, `sentieri_verso_localita`, `valuta_gita`; anche
-  `cerca_localita` se lat/lon sono impostati): chiamali uno alla volta, non in
-  parallelo — le query si accodano e la latenza si somma. Preferisci i compositi.
-  Puoi parallelizzare solo fonti non-OSM (meteo, zona valanghe, bollettino).
+  l'identificativo; per un toponimo isolato usa `cerca_localita`.
+- Esplorazione di una zona / "trekking vicino a X" / "una cima qui": preferisci
+  `esplora_zona` in una sola chiamata. Evita catene di cerca_localita +
+  cerca_sentieri + piu sentieri_verso_localita in esplorazione.
+- Destinazione nominata ("verso il Mucrone"): preferisci `sentieri_verso_localita`
+  (con coordinate di partenza in vicino_a_* se le hai). Poi eventualmente
+  `valuta_gita` o `profilo_altimetrico` sul ref scelto.
+- Fonti OSM: se configurato, il server usa un database Supabase e Overpass resta
+  solo come fallback. Non trattare Overpass come fonte primaria.
+- Parallelismo: con Supabase tipicamente puoi parallelizzare letture OSM. Se una
+  risposta riporta avvisi di degradazione o fallback, serializza e preferisci i
+  compositi. Meteo, zona valanghe e bollettino si possono parallelizzare con OSM.
 - La copertura OSM non e' uniforme: l'assenza di un sentiero non significa che
   non esista; difficolta' `sconosciuta` e `lunghezza_km` null non significano
   facile o corto (tag assenti, non valori rassicuranti).
@@ -58,9 +60,9 @@ Regole d'uso:
 - `valuta_gita` non richiede sempre il bollettino valanghe: in estate (giu-set) o
   fuori copertura EAWS lo salta, salvo includi_valanghe=true o zona_valanghe
   esplicita. Non inventare zone.
-- Se `sentieri_verso_localita` restituisce avvisi e sentieri vuoti, la localita'
-  e' comunque valida: ripeti piu' tardi o usa OVERPASS_URL su un mirror dedicato
-  (config operatore), senza catene parallele Overpass.
+- Se un composito (`esplora_zona`, `sentieri_verso_localita`) restituisce avvisi e
+  liste vuote, la localita'/centro e' comunque valido: riprova piu' tardi; il
+  server gestisce gia' il fallback delle fonti.
 """
 
 
@@ -105,6 +107,7 @@ def crea_server(config: Config | None = None, *, risorse: Risorse | None = None)
         ],
     )
 
+    esplora.registra(mcp, risorse)
     sentieri.registra(mcp, risorse)
     luoghi.registra(mcp, risorse)
     condizioni.registra(mcp, risorse)

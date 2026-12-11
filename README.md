@@ -70,7 +70,8 @@ Come creare e popolare il database: [supabase/README.md](supabase/README.md).
 |---|---|
 | `cerca_localita` | Trova le coordinate di un toponimo |
 | `cerca_sentieri` | Sentieri numerati intorno a un punto |
-| `sentieri_verso_localita` | Da un nome di luogo: sentieri e rifugi vicini (il punto di partenza consigliato) |
+| `esplora_zona` | Cime, sentieri e rifugi intorno a un punto o toponimo (esplorazione) |
+| `sentieri_verso_localita` | Da un toponimo: geocoding, sentieri e rifugi (destinazione nominata) |
 | `dettaglio_sentiero` | Dettagli di un sentiero |
 | `profilo_altimetrico` | Lunghezza e dislivello |
 | `cerca_ricoveri` | Rifugi, bivacchi e ripari |

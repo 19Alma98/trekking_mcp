@@ -110,7 +110,8 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Fonte: relation OSM route=hiking. "
             "`difficolta_cai=sconosciuta` e `lunghezza_km` null sono normali (tag assenti): "
             "non interpretarli come facile o corto. "
-            "Query Overpass: non chiamare in parallelo con altri tool OSM."
+            "In esplorazione di una zona preferisci esplora_zona; per una destinazione "
+            "per nome preferisci sentieri_verso_localita."
         ),
     )
     async def cerca_sentieri(
@@ -165,8 +166,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Necessario solo se non hai gia' i campi da cerca_sentieri: non richiama "
             "dati diversi dalla search sui tag. "
             "`difficolta_cai=sconosciuta` e `lunghezza_km` null sono normali (tag assenti): "
-            "non interpretarli come facile o corto. "
-            "Query Overpass: non chiamare in parallelo con altri tool OSM."
+            "non interpretarli come facile o corto."
         ),
     )
     async def dettaglio_sentiero(
@@ -184,7 +184,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
         description=(
             "Cerca rifugi gestiti, bivacchi e ripari entro un raggio da un punto. "
             "I dati su posti letto e contatti dipendono dalla mappatura OSM e possono mancare. "
-            "Query Overpass: non chiamare in parallelo con altri tool OSM."
+            "In esplorazione preferisci esplora_zona (include i ricoveri)."
         ),
     )
     async def cerca_ricoveri(
@@ -206,9 +206,9 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Preferisci questo a una catena di cerca_localita + cerca_sentieri. "
             "`difficolta_cai=sconosciuta` e `lunghezza_km` null sono normali (tag assenti): "
             "non interpretarli come facile o corto. "
-            "Se Overpass fallisce dopo il geocoding, restituisce la localita' con sentieri "
-            "vuoti e avvisi (non e' un errore di toponimo). "
-            "Query Overpass: non chiamare in parallelo con altri tool OSM."
+            "Se le fonti OSM degradano dopo il geocoding, restituisce la localita' con sentieri "
+            "vuoti e avvisi (non e' un errore di toponimo). Per esplorare una zona senza "
+            "destinazione fissa preferisci esplora_zona."
         ),
     )
     async def sentieri_verso_localita(

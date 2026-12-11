@@ -139,6 +139,10 @@ class Localita(BaseModel):
     coord: Coord
     quota_m: int | None = None
     osm_url: str | None = None
+    distanza_km: float | None = Field(
+        default=None,
+        description="Distanza dal punto query, se calcolata dal tool",
+    )
 
 
 class TipoRicovero(StrEnum):
@@ -175,6 +179,16 @@ class SentieriVersoLocalita(BaseModel):
 
     localita: Localita
     sentieri: list[Sentiero]
+    ricoveri: list[Ricovero] = Field(default_factory=list)
+    avvisi: list[str] = Field(default_factory=list)
+
+
+class EsploraZona(BaseModel):
+    """Risposta del tool composito: cime + sentieri (+ ricoveri) intorno a un punto."""
+
+    centro: Localita
+    cime: list[Localita] = Field(default_factory=list)
+    sentieri: list[Sentiero] = Field(default_factory=list)
     ricoveri: list[Ricovero] = Field(default_factory=list)
     avvisi: list[str] = Field(default_factory=list)
 
