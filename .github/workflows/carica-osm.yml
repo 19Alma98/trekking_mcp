@@ -89,12 +89,14 @@ jobs:
             --tolleranza-m "$TOLLERANZA_M" \
             $FORZA
 
-      - name: Precomputa profili altimetrici
+      - name: Precomputa profili altimetrici (DEM locale)
         continue-on-error: true
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          uv run scripts/profilo_batch.py --limite 5000 --paralleli 2
+          # Giri da 5000 finche' la coda e' vuota (o max-giri). Tile GLO-90
+          # scaricati una volta e riusati tra i giri; cleanup a fine script.
+          uv run scripts/backfill_profili_dem.py --limite 5000 --ripeti --max-giri 20
 
       - name: Pubblica gli estratti filtrati (ODbL)
         env:

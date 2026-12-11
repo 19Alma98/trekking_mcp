@@ -10,18 +10,22 @@
 # [tool.uv.sources]
 # trekking-mcp = { path = "..", editable = true }
 # ///
-"""Backfill one-shot dei profili altimetrici da Copernicus GLO-90 (locale).
+"""Backfill profili altimetrici da Copernicus GLO-90 (locale, senza Open-Meteo).
 
 Scarica i tile necessari in una cartella temporanea, campiona i sentieri
 candidati, scrive `osm_cache.sentieri_profilo`, poi elimina i tile.
 
-Esempio::
+Esempio (un giro)::
 
-    DATABASE_URL=postgresql://... uv run scripts/backfill_profili_dem.py --limite 50
+    DATABASE_URL=postgresql://... uv run scripts/backfill_profili_dem.py --limite 5000
 
-Per l'Italia intera (primo riempimento) omettere ``--limite`` o usare un valore alto.
-I tile si scaricano solo per il bbox dei candidati di questo run (non tutta
-Italia se il limite e' piccolo).
+Esempio (ripete a blocchi finche' la coda e' vuota)::
+
+    DATABASE_URL=postgresql://... uv run scripts/backfill_profili_dem.py \\
+      --limite 5000 --ripeti --max-giri 20
+
+I tile si accumulano nella stessa cartella tra un giro e l'altro (niente
+re-download dei file gia' presenti).
 """
 
 from __future__ import annotations
@@ -45,14 +49,31 @@ from trekking_mcp.jobs.profilo_batch import (
 log = logging.getLogger(__name__)
 
 
+def _candidati(dsn: str, limite: int) -> list[tuple[object, ...]]:
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute("SET statement_timeout = 0")
+        return list(conn.execute(SQL_CANDIDATI, (limite,)).fetchall())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dsn", default=os.getenv("DATABASE_URL"), help="Default: $DATABASE_URL")
     parser.add_argument(
         "--limite",
         type=int,
-        default=500,
-        help="Massimo sentieri in questo run (default 500; alza per il backfill completo)",
+        default=5000,
+        help="Massimo sentieri per giro (default 5000)",
+    )
+    parser.add_argument(
+        "--ripeti",
+        action="store_true",
+        help="Ripeti i giri finche' non restano candidati (o --max-giri)",
+    )
+    parser.add_argument(
+        "--max-giri",
+        type=int,
+        default=20,
+        help="Tetto ai giri con --ripeti (default 20; evita loop infiniti in CI)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Elenca candidati senza scaricare ne' scrivere")
     parser.add_argument(
@@ -71,25 +92,10 @@ def main() -> int:
         parser.error("serve --dsn o DATABASE_URL")
     if args.limite < 1:
         parser.error("--limite deve essere >= 1")
+    if args.max_giri < 1:
+        parser.error("--max-giri deve essere >= 1")
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-
-    with psycopg.connect(args.dsn, autocommit=True) as conn:
-        conn.execute("SET statement_timeout = 0")
-        righe = conn.execute(SQL_CANDIDATI, (args.limite,)).fetchall()
-
-    if not righe:
-        log.info("nessun candidato: niente da scaricare")
-        return 0
-
-    bbox = bbox_da_geojson_candidati(righe)
-    if bbox is None:
-        log.error("impossibile calcolare il bbox dai candidati")
-        return 1
-    sud, ovest, nord, est = bbox
-    # Margine di 0.1° cosi' i punti sul bordo tile non cadono fuori.
-    sud, ovest, nord, est = sud - 0.1, ovest - 0.1, nord + 0.1, est + 0.1
-    log.info("bbox candidati: sud=%.3f ovest=%.3f nord=%.3f est=%.3f (%s sentieri)", sud, ovest, nord, est, len(righe))
 
     if args.dry_run:
         return esegui_batch_dem_locale(args.dsn, dem=None, limite=args.limite, dry_run=True)
@@ -99,14 +105,50 @@ def main() -> int:
     cartella.mkdir(parents=True, exist_ok=True)
     log.info("cartella DEM: %s", cartella)
 
+    max_giri = args.max_giri if args.ripeti else 1
+    codice = 0
     try:
-        tiff = scarica_riquadro(cartella, sud=sud, ovest=ovest, nord=nord, est=est)
-        if not tiff:
-            log.error("nessun tile scaricato: controlla rete/bbox")
-            return 1
-        log.info("tile pronti: %s", len(tiff))
         with DemLocale(cartella) as dem:
-            return esegui_batch_dem_locale(args.dsn, dem, limite=args.limite, dry_run=False)
+            for giro in range(1, max_giri + 1):
+                righe = _candidati(args.dsn, args.limite)
+                if not righe:
+                    log.info("coda vuota dopo %s giri", giro - 1)
+                    break
+
+                bbox = bbox_da_geojson_candidati(righe)
+                if bbox is None:
+                    log.error("impossibile calcolare il bbox dai candidati")
+                    return 1
+                sud, ovest, nord, est = bbox
+                sud, ovest, nord, est = sud - 0.1, ovest - 0.1, nord + 0.1, est + 0.1
+                log.info(
+                    "giro %s/%s: %s candidati, bbox sud=%.3f ovest=%.3f nord=%.3f est=%.3f",
+                    giro,
+                    max_giri,
+                    len(righe),
+                    sud,
+                    ovest,
+                    nord,
+                    est,
+                )
+
+                tiff = scarica_riquadro(cartella, sud=sud, ovest=ovest, nord=nord, est=est)
+                if not tiff:
+                    log.error("nessun tile scaricato: controlla rete/bbox")
+                    return 1
+
+                codice = esegui_batch_dem_locale(args.dsn, dem, limite=args.limite, dry_run=False)
+                if codice != 0:
+                    return codice
+                if not args.ripeti:
+                    break
+            else:
+                if args.ripeti and _candidati(args.dsn, 1):
+                    log.warning(
+                        "raggiunto --max-giri=%s con candidati ancora in coda (prossimo run del workflow riprendera')",
+                        args.max_giri,
+                    )
+        return codice
     finally:
         if proprietario_temp and not args.mantieni_tile:
             shutil.rmtree(cartella, ignore_errors=True)
