@@ -22,7 +22,7 @@ def test_server_json_esiste_e_versioni_allineate() -> None:
     py = _pyproject()
     server = _server()
     versione = py["project"]["version"]
-    assert versione == "1.1.0"
+    assert versione == "1.2.0"
     assert server["version"] == versione
     assert server["packages"][0]["version"] == versione
 
@@ -44,7 +44,11 @@ def test_server_json_identita_e_transport() -> None:
     assert pkg["identifier"] == "trekking-mcp"
     assert pkg["runtimeHint"] == "uvx"
     assert pkg["transport"] == {"type": "stdio"}
-    assert "environmentVariables" not in pkg
+    # Nessuna variabile obbligatoria ne' segreta: il server funziona senza
+    # configurazione. Le sole dichiarate sono quelle facoltative di Supabase.
+    variabili = pkg.get("environmentVariables", [])
+    assert {v["name"] for v in variabili} == {"TREKKING_MCP_SUPABASE_URL", "TREKKING_MCP_SUPABASE_KEY"}
+    assert all(v["isRequired"] is False and v["isSecret"] is False for v in variabili)
 
 
 def test_wheel_include_i_markdown_in_data(tmp_path: Path) -> None:

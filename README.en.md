@@ -48,6 +48,22 @@ Add this block to your MCP config:
 
 Then ask something like: *«What trails are there toward Monte Rosso starting from Oropa?»*
 
+### Faster searches with Supabase (optional)
+
+Italian trails, huts and places can come from a Supabase database refreshed
+every night instead of Overpass: searches go from seconds to tenths of a
+second. If the database does not answer, the server falls back to Overpass on
+its own. Add the two variables to the block above:
+
+```json
+"env": {
+  "TREKKING_MCP_SUPABASE_URL": "https://<project>.supabase.co",
+  "TREKKING_MCP_SUPABASE_KEY": "<public publishable/anon key>"
+}
+```
+
+How to create and fill the database (in Italian): [supabase/README.md](supabase/README.md).
+
 ## Tools
 
 | Tool | What it is for |

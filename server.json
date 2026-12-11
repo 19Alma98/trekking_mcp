@@ -3,7 +3,7 @@
   "name": "io.github.19Alma98/trekking-mcp",
   "title": "Sentieri e condizioni di montagna",
   "description": "Italian trails, huts, avalanche bulletins and elevation weather",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/19Alma98/trekking_mcp",
     "source": "github"
@@ -13,11 +13,27 @@
     {
       "registryType": "pypi",
       "identifier": "trekking-mcp",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
-      }
+      },
+      "environmentVariables": [
+        {
+          "name": "TREKKING_MCP_SUPABASE_URL",
+          "description": "Optional: URL of a Supabase project with the nightly OSM extract (faster than Overpass)",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "TREKKING_MCP_SUPABASE_KEY",
+          "description": "Optional: public (publishable/anon) key of that Supabase project",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        }
+      ]
     }
   ]
 }
