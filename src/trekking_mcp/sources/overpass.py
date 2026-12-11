@@ -11,6 +11,7 @@ e viene propagata nei campi `fonti` degli output.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import TYPE_CHECKING, cast
 
@@ -319,6 +320,28 @@ async def esegui(risorse: Risorse, ql: str, *, ttl_s: int | None = None) -> Over
     )
 
 
+async def da_supabase_o_overpass(
+    risorse: Risorse,
+    funzione: str,
+    argomenti: dict[str, object],
+    ql: str,
+    *,
+    vuoto_va_su_overpass: bool = False,
+) -> OverpassResponse:
+    """Chiede prima al database Supabase (se configurato), poi a Overpass.
+
+    Le funzioni RPC di Supabase rispondono con la stessa forma di Overpass, quindi
+    il chiamante non sa chi ha risposto. `vuoto_va_su_overpass` serve alle letture
+    per id: un sentiero creato oggi non e' ancora nell'estratto di stanotte, e un
+    risultato vuoto li' non vuol dire che non esista.
+    """
+    if risorse.supabase is not None:
+        dati = await risorse.supabase.rpc(funzione, argomenti)
+        if dati is not None and (dati.get("elements") or not vuoto_va_su_overpass):
+            return dati
+    return await esegui(risorse, ql)
+
+
 async def cerca_sentieri(
     risorse: Risorse,
     *,
@@ -330,8 +353,10 @@ async def cerca_sentieri(
     operatore: str | None = None,
     testo: str | None = None,
 ) -> list[Sentiero]:
-    dati = await esegui(
+    dati = await da_supabase_o_overpass(
         risorse,
+        "osm_cerca_sentieri",
+        {"sud": sud, "ovest": ovest, "nord": nord, "est": est, "ref": ref, "operatore": operatore, "testo": testo},
         query_sentieri(
             risorse.config, sud=sud, ovest=ovest, nord=nord, est=est, ref=ref, operatore=operatore, testo=testo
         ),
@@ -340,7 +365,16 @@ async def cerca_sentieri(
 
 
 async def cerca_ricoveri(risorse: Risorse, *, lat: float, lon: float, raggio_m: int) -> list[Ricovero]:
-    dati = await esegui(risorse, query_ricoveri(risorse.config, lat=lat, lon=lon, raggio_m=raggio_m))
+    dati = await da_supabase_o_overpass(
+        risorse,
+        "osm_cerca_ricoveri",
+        {"lat": lat, "lon": lon, "raggio_m": raggio_m},
+        query_ricoveri(risorse.config, lat=lat, lon=lon, raggio_m=raggio_m),
+    )
+    return _ricoveri(dati)
+
+
+def _ricoveri(dati: OverpassResponse) -> list[Ricovero]:
     return [r for el in dati.get("elements", []) if el.get("tags") and (r := ricovero_da_element(el)) is not None]
 
 
@@ -356,7 +390,20 @@ async def cerca_sentieri_e_ricoveri(
     raggio_m: int,
     testo: str | None = None,
 ) -> tuple[list[Sentiero], list[Ricovero]]:
-    """Sentieri e ricoveri con un solo round-trip verso Overpass."""
+    """Sentieri e ricoveri: due RPC Supabase in parallelo, o una sola query Overpass."""
+    if risorse.supabase is not None:
+        da_sentieri, da_ricoveri = await asyncio.gather(
+            risorse.supabase.rpc(
+                "osm_cerca_sentieri", {"sud": sud, "ovest": ovest, "nord": nord, "est": est, "testo": testo}
+            ),
+            risorse.supabase.rpc("osm_cerca_ricoveri", {"lat": lat, "lon": lon, "raggio_m": raggio_m}),
+        )
+        if da_sentieri is not None and da_ricoveri is not None:
+            return (
+                [sentiero_da_relation(el) for el in da_sentieri["elements"] if el.get("type") == "relation"],
+                _ricoveri(da_ricoveri),
+            )
+
     dati = await esegui(
         risorse,
         query_sentieri_e_ricoveri(
@@ -374,14 +421,31 @@ async def cerca_sentieri_e_ricoveri(
 
 
 async def leggi_sentiero(risorse: Risorse, osm_relation_id: int) -> Sentiero | None:
-    dati = await esegui(risorse, query_relation(risorse.config, osm_relation_id))
+    dati = await da_supabase_o_overpass(
+        risorse,
+        "osm_leggi_sentiero",
+        {"relation_id": osm_relation_id},
+        query_relation(risorse.config, osm_relation_id),
+        vuoto_va_su_overpass=True,
+    )
     elementi = [el for el in dati.get("elements", []) if el.get("type") == "relation"]
     return sentiero_da_relation(elementi[0]) if elementi else None
 
 
 async def leggi_geometria(risorse: Risorse, osm_relation_id: int) -> tuple[Sentiero, list[Coord]] | None:
-    """Sentiero piu' la sua polilinea completa, in una sola query."""
-    dati = await esegui(risorse, query_geometria(risorse.config, osm_relation_id))
+    """Sentiero piu' la sua polilinea, in una sola chiamata.
+
+    Da Supabase il tracciato arriva semplificato in fase di caricamento (10 m di
+    tolleranza): il profilo altimetrico campiona comunque ogni 100 m, quindi il
+    dislivello non cambia in modo apprezzabile.
+    """
+    dati = await da_supabase_o_overpass(
+        risorse,
+        "osm_leggi_geometria",
+        {"relation_id": osm_relation_id},
+        query_geometria(risorse.config, osm_relation_id),
+        vuoto_va_su_overpass=True,
+    )
     relazioni = [el for el in dati.get("elements", []) if el.get("type") == "relation"]
     if not relazioni:
         return None

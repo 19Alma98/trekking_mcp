@@ -758,6 +758,34 @@ svizzeri) e l'istanza VK/mail.ru.
   `max_retry` tentativi con backoff.
 - Il contatore `failover` in `metriche://` dice quante volte e' servita una riserva.
 
+### 3.38 Supabase prima di Overpass
+
+Sentieri, ricoveri e luoghi italiani sono anche in un database Supabase,
+ricaricato ogni notte da Geofabrik (`scripts/carica_osm.py`, workflow
+`carica-osm`). Le funzioni RPC rispondono con la forma di Overpass, quindi
+`sources/supabase.py` e' sottile e a valle non cambia nulla: stessi
+convertitori, stessi modelli.
+
+- `overpass.da_supabase_o_overpass()` e' l'unico punto di scelta: Supabase se
+  configurato e disponibile, altrimenti la query QL di sempre (con le riserve).
+- Qualunque errore Supabase (timeout di 5 s, progetto in pausa, schema non
+  caricato, risposta inattesa) fa ricadere su Overpass e sospende Supabase per
+  5 minuti: un progetto gratuito in pausa non costa un timeout a chiamata.
+- Una ricerca vuota su Supabase e' una risposta valida. Una lettura per id vuota
+  no: il sentiero puo' essere nato dopo l'estratto di stanotte, e si chiede a Overpass.
+- `sentieri_verso_localita` fa due RPC in parallelo (sentieri, ricoveri): con
+  Supabase non serve il semaforo che serializza Overpass.
+- I tracciati arrivano semplificati a 10 m: il profilo campiona ogni 100 m, il
+  dislivello non cambia in modo apprezzabile.
+- Copertura: l'estratto e' l'Italia di Geofabrik. Vicino ai confini (Ticino,
+  Savoia, Carinzia) i sentieri oltre frontiera mancano, mentre Overpass li
+  avrebbe. Limite noto, da rivedere se diventa un problema.
+- Configurazione: `TREKKING_MCP_SUPABASE_URL` e `TREKKING_MCP_SUPABASE_KEY`
+  (chiave publishable/anon, mai la secret), con default in `constants.py`.
+  Impostarle vuote spegne Supabase. Nomi con prefisso perche' `SUPABASE_URL`
+  e' comune e potrebbe appartenere a un altro progetto dell'utente.
+- `metriche://` ha una voce `supabase` con chiamate, errori e latenza.
+
 I campi OSM incompleti (`difficolta_cai=sconosciuta`, `lunghezza_km` null) sono
 documentati nello `outputSchema` e, in `valuta_gita`, diventano `SegnaleAttenzione`
 quando l'assenza si presterebbe a un'interpretazione rassicurante.
@@ -884,12 +912,10 @@ aggiunto alla fine.
 ### Fase — deploy
 - [ ] OAuth / API key opzionali sul transport HTTP (quando serviranno client noti)
 - ~~Cache su Redis~~ — **non si fa**, per scelta: vedi §5.1
-- [ ] Estratto OSM su Supabase (Geofabrik → PostGIS, aggiornato ogni notte):
-      schema, funzioni RPC e caricatore pronti in `supabase/` e
-      `scripts/carica_osm.py` (vedi `supabase/README.md`). Resta da scrivere
-      l'adapter nel server, con Overpass come riserva. Rivede la decisione
-      precedente ("scala, non protocollo"): la misura sui dati reali (circa 160 MB)
-      lo rende praticabile anche sul piano gratuito.
+- [x] Estratto OSM su Supabase (Geofabrik → PostGIS, aggiornato ogni notte),
+      provato prima di Overpass: vedi §3.38 e `supabase/README.md`. Rivede la
+      decisione precedente ("scala, non protocollo"): la misura sui dati reali
+      (circa 160 MB) lo rende praticabile anche sul piano gratuito.
 - [x] Server Overpass di riserva nel codice (`OVERPASS_RISERVE`): vedi §3.37
 
 ### Esplicitamente fuori scope

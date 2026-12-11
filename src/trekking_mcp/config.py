@@ -12,6 +12,9 @@ from trekking_mcp.constants import (
     OVERPASS_RISERVE_DEFAULT,
     OVERPASS_TIMEOUT_DEFAULT_S,
     OVERPASS_URL_DEFAULT,
+    SUPABASE_CHIAVE_DEFAULT,
+    SUPABASE_TIMEOUT_DEFAULT_S,
+    SUPABASE_URL_DEFAULT,
     TERRITORI_DEFAULT,
     UA_DEFAULT,
 )
@@ -57,6 +60,18 @@ class Config:
         default_factory=lambda: os.getenv("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search")
     )
 
+    supabase_url: str = field(
+        default_factory=lambda: os.getenv("TREKKING_MCP_SUPABASE_URL", SUPABASE_URL_DEFAULT).strip().rstrip("/")
+    )
+    """URL del progetto Supabase con l'estratto OSM. Vuoto = solo Overpass."""
+    supabase_chiave: str = field(
+        default_factory=lambda: os.getenv("TREKKING_MCP_SUPABASE_KEY", SUPABASE_CHIAVE_DEFAULT).strip()
+    )
+    """Chiave pubblica (publishable/anon) del progetto. Mai la secret/service_role."""
+    supabase_timeout_s: float = field(
+        default_factory=lambda: float(os.getenv("TREKKING_MCP_SUPABASE_TIMEOUT", str(SUPABASE_TIMEOUT_DEFAULT_S)))
+    )
+
     user_agent: str = field(default_factory=lambda: os.getenv("TREKKING_MCP_UA", UA_DEFAULT))
 
     timeout_s: float = field(default_factory=lambda: float(os.getenv("HTTP_TIMEOUT", "30")))
@@ -94,6 +109,10 @@ class Config:
     http_trust_proxy: bool = field(default_factory=lambda: _bool_env("HTTP_TRUST_PROXY", False))
 
     @property
+    def supabase_attivo(self) -> bool:
+        return bool(self.supabase_url and self.supabase_chiave)
+
+    @property
     def overpass_urls(self) -> tuple[str, ...]:
         """Il server principale seguito dalle riserve."""
         return (self.overpass_url, *self.overpass_riserve)
@@ -101,6 +120,7 @@ class Config:
     def __post_init__(self) -> None:
         """Clamp dei valori che altrimenti producono query o retry senza senso."""
         object.__setattr__(self, "max_retry", max(1, self.max_retry))
+        object.__setattr__(self, "supabase_timeout_s", max(1.0, self.supabase_timeout_s))
         object.__setattr__(self, "timeout_s", max(float(OVERPASS_MARGINE_TIMEOUT_S + 1), self.timeout_s))
         object.__setattr__(
             self, "overpass_timeout_s", max(float(OVERPASS_MARGINE_TIMEOUT_S + 1), self.overpass_timeout_s)
