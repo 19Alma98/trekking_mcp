@@ -10,15 +10,32 @@ Dati (c) contributori OpenStreetMap, licenza [ODbL 1.0](https://opendatacommons.
 
 | Pezzo | Dove | Cosa fa |
 |---|---|---|
-| Funzioni RPC | `supabase/migrations/*_osm_api.sql` | API pubblica in `public`: `osm_cerca_sentieri`, `osm_cerca_ricoveri`, `osm_luoghi_nel_riquadro`, `osm_leggi_sentiero`, `osm_leggi_geometria`, `osm_info` |
-| Tabelle | schema `osm` (non esposto da PostgREST) | create e sostituite ogni giorno dal caricatore |
+| Funzioni RPC | `supabase/migrations/*_osm_api.sql`, `*_osm_cache_profilo.sql` | API pubblica in `public`: `osm_cerca_sentieri`, `osm_cerca_ricoveri`, `osm_luoghi_nel_riquadro`, `osm_leggi_sentiero`, `osm_leggi_geometria`, `osm_leggi_profilo`, `osm_info` |
+| Tabelle OSM | schema `osm` (non esposto da PostgREST) | create e sostituite ogni giorno dal caricatore |
+| Cache profili | schema `osm_cache` (non esposto da PostgREST) | tabella `sentieri_profilo`: aggregati DEM e punti diradati; sopravvive allo swap `osm` / `osm_nuovo` |
 | Caricatore | `scripts/carica_osm.py` | carica in `osm_nuovo`, semplifica i tracciati, scambia `osm_nuovo` → `osm` in una transazione |
+| Batch profili | `scripts/profilo_batch.py` (dopo il caricatore) | upsert in `osm_cache.sentieri_profilo`; usa il ruolo DB diretto, non l'API anon |
 | Pianificazione | `.github/workflows/carica-osm.yml` | ogni notte: Geofabrik → osmium → Supabase, e pubblica gli estratti filtrati nella release `osm-estratto` |
 
-Il client anonimo puo' solo chiamare le funzioni: lo schema `osm` non e'
-raggiungibile via REST, quindi nessuno puo' scaricare le tabelle intere
-dall'API. La copia completa dei dati, dovuta per la licenza ODbL, e' negli
-asset della release `osm-estratto`.
+Il client anonimo puo' solo chiamare le funzioni: gli schemi `osm` e
+`osm_cache` non sono raggiungibili via REST (salvo `SELECT` sulla cache per i
+ruoli interni; PostgREST espone i profili solo tramite `osm_leggi_profilo` e il
+blocco `profilo_aggregato` nelle liste). La copia completa dei dati OSM, dovuta
+per la licenza ODbL, e' negli asset della release `osm-estratto`.
+
+### Profili altimetrici
+
+- Migrazione `20261211000001_osm_cache_profilo.sql`: crea `osm_cache.sentieri_profilo`
+  e arricchisce `osm_cerca_sentieri` / `osm_leggi_sentiero` con un oggetto opzionale
+  `profilo_aggregato` (`lunghezza_km`, dislivelli, quote min/max) quando esiste una
+  riga in cache e/o `osm.sentieri.lunghezza_m` e' valorizzata.
+- `lunghezza_km` nel blocco: prima `sentieri_profilo.lunghezza_km`, altrimenti
+  `round(lunghezza_m / 1000, 2)` dalla geometria caricata.
+- `osm_leggi_profilo(relation_id)` restituisce aggregati completi + array `punti`
+  (diradati); `null` se non c'e' cache per quel sentiero.
+- Dopo il deploy di questa migrazione serve almeno un **nuovo caricamento OSM**
+  (workflow o `carica_osm.py`) per popolare `lunghezza_m` sulle relation; i profili
+  DEM compaiono quando gira il batch `profilo_batch.py`.
 
 Spazio atteso (misura del 10/12/2026, tracciati semplificati a 5 m): circa
 160 MB, che con 10 m scende ancora. Durante il caricamento convivono la copia
