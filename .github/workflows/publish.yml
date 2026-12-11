@@ -3,9 +3,14 @@ name: Publish
 on:
   push:
     tags: ["v*"]
+  # Solo il registry MCP, per ripubblicare la versione gia' su PyPI quando il
+  # job `registry` di un rilascio fallisce (server.json di main deve avere la
+  # stessa versione pubblicata su PyPI).
+  workflow_dispatch:
 
 jobs:
   pypi:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -67,6 +72,7 @@ jobs:
 
   registry:
     needs: [pypi]
+    if: ${{ !cancelled() && (needs.pypi.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -75,9 +81,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Versione fissata e checksum verificato: `latest` puo' puntare a una
+      # release senza binari (e' successo con v1.8.25, che ha fatto fallire il
+      # rilascio 1.2.0) e in questo job c'e' la credenziale di pubblicazione.
+      # Per aggiornare: nuova versione + sha256 dal file registry_<v>_checksums.txt
+      # della release.
       - name: Installa mcp-publisher
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.24
+          MCP_PUBLISHER_SHA256: 6755b59d59dd0504b130b5d77bbbd7f21ba00f403d6cad035d478b64548a5bad
         run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+          set -euo pipefail
+          curl -fsSL -o mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+          ./mcp-publisher --version || true
 
       - name: Valida server.json
         run: ./mcp-publisher validate
