@@ -121,7 +121,12 @@ async def cerca_simili_nel_raggio(
 ) -> list[Localita]:
     sud, ovest, nord, est = riquadro_intorno(lat, lon, raggio_km)
     try:
-        dati = await overpass.esegui(risorse, query_luoghi_bbox(risorse.config, sud, ovest, nord, est))
+        dati = await overpass.da_supabase_o_overpass(
+            risorse,
+            "osm_luoghi_nel_riquadro",
+            {"sud": sud, "ovest": ovest, "nord": nord, "est": est, "limite": MAX_ELEMENTI_OVERPASS_SIMILI},
+            query_luoghi_bbox(risorse.config, sud, ovest, nord, est),
+        )
     except FonteNonDisponibile as exc:
         log.warning("overpass luoghi simili non disponibile: %s", exc)
         return []

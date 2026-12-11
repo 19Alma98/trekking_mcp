@@ -10,6 +10,7 @@ from trekking_mcp.metriche import Metriche
 from trekking_mcp.sources.eaws import IndiceRegioni
 from trekking_mcp.sources.http import ClientHttp
 from trekking_mcp.sources.nominatim import Limitatore
+from trekking_mcp.sources.supabase import Supabase
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +24,8 @@ class Risorse:
     nominatim: Limitatore
     overpass: asyncio.Semaphore
     """Semaforo globale verso Overpass: limita il fan-out di un agente."""
+    supabase: Supabase | None = None
+    """Database con l'estratto OSM, provato prima di Overpass. None se non configurato."""
 
     @classmethod
     def crea(cls, config: Config | None = None) -> Risorse:
@@ -37,6 +40,7 @@ class Risorse:
             eaws=IndiceRegioni(cfg, http),
             nominatim=Limitatore(cfg.nominatim_intervallo_s),
             overpass=asyncio.Semaphore(max(1, cfg.overpass_concurrency)),
+            supabase=Supabase(cfg, http) if cfg.supabase_attivo else None,
         )
 
     async def avvia(self) -> None:

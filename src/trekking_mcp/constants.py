@@ -45,6 +45,20 @@ OVERPASS_TIMEOUT_DEFAULT_S = 20.0
 # Per quanto un server che ha appena fallito viene messo in fondo alla fila.
 ESCLUSIONE_ENDPOINT_S = 120.0
 
+# Database Supabase con l'estratto OSM italiano (vedi `supabase/README.md`).
+# Vuoti = Supabase disattivato, si usa solo Overpass. La chiave e' quella
+# pubblica (publishable/anon): permette solo di chiamare le funzioni RPC in
+# sola lettura, quindi puo' stare nel codice.
+SUPABASE_URL_DEFAULT = ""
+SUPABASE_CHIAVE_DEFAULT = ""
+
+# Timeout di una chiamata a Supabase: breve, perche' se non risponde c'e' Overpass.
+SUPABASE_TIMEOUT_DEFAULT_S = 5.0
+
+# Dopo un errore Supabase resta da parte per questo tempo e si va diretti su
+# Overpass: un progetto gratuito in pausa non deve costare un timeout a chiamata.
+SUPABASE_SOSPENSIONE_S = 300.0
+
 HTTP_RATE_LIMIT_RPM_DEFAULT = 30
 HTTP_RATE_LIMIT_BURST_DEFAULT = 10
 HTTP_RATE_LIMIT_MAX_KEYS_DEFAULT = 4096

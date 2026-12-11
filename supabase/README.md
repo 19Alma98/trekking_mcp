@@ -115,6 +115,21 @@ curl -s "https://<PROJECT_REF>.supabase.co/rest/v1/rpc/osm_cerca_sentieri" \
   -d '{"sud": 45.60, "ovest": 7.94, "nord": 45.66, "est": 8.02}'
 ```
 
+## 6. Collegare il server MCP
+
+Il server prova Supabase prima di Overpass quando conosce URL e chiave
+pubblica. Valori predefiniti in `src/trekking_mcp/constants.py`
+(`SUPABASE_URL_DEFAULT`, `SUPABASE_CHIAVE_DEFAULT`), sovrascrivibili con:
+
+```bash
+export TREKKING_MCP_SUPABASE_URL=https://<PROJECT_REF>.supabase.co
+export TREKKING_MCP_SUPABASE_KEY=<PUBLISHABLE_O_ANON_KEY>
+```
+
+Con una delle due vuota Supabase e' spento e il server usa solo Overpass. Se
+Supabase non risponde, il server passa da solo a Overpass e lo riprova dopo 5
+minuti. In `metriche://` la voce `supabase` dice quante chiamate ha servito.
+
 ## Caricare in locale
 
 Con un Postgres + PostGIS qualsiasi (lo schema `extensions` e i ruoli `anon` e

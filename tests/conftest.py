@@ -38,6 +38,10 @@ def _ambiente_pulito(monkeypatch):
     # Di default i test parlano con un solo server Overpass (quello mockato):
     # i test sulle riserve le configurano esplicitamente.
     monkeypatch.setenv("OVERPASS_RISERVE", "")
+    # Supabase spento di default anche quando URL e chiave sono nel codice: i test
+    # che lo riguardano lo configurano esplicitamente.
+    monkeypatch.setenv("TREKKING_MCP_SUPABASE_URL", "")
+    monkeypatch.setenv("TREKKING_MCP_SUPABASE_KEY", "")
 
 
 @pytest.fixture
