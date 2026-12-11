@@ -884,9 +884,12 @@ aggiunto alla fine.
 ### Fase — deploy
 - [ ] OAuth / API key opzionali sul transport HTTP (quando serviranno client noti)
 - ~~Cache su Redis~~ — **non si fa**, per scelta: vedi §5.1
-- ~~Estratto OSM locale (Geofabrik → PostGIS) nel server MCP~~ — **scala, non
-      protocollo.** Overpass resta la fonte; in produzione si punta `OVERPASS_URL`
-      a un mirror. Un indice locale e' un altro servizio, non un primitivo MCP.
+- [ ] Estratto OSM su Supabase (Geofabrik → PostGIS, aggiornato ogni notte):
+      schema, funzioni RPC e caricatore pronti in `supabase/` e
+      `scripts/carica_osm.py` (vedi `supabase/README.md`). Resta da scrivere
+      l'adapter nel server, con Overpass come riserva. Rivede la decisione
+      precedente ("scala, non protocollo"): la misura sui dati reali (circa 160 MB)
+      lo rende praticabile anche sul piano gratuito.
 - [x] Server Overpass di riserva nel codice (`OVERPASS_RISERVE`): vedi §3.37
 
 ### Esplicitamente fuori scope

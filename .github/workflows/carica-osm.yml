@@ -1,0 +1,101 @@
+name: Carica dati OSM su Supabase
+
+# Ogni giorno: scarica l'estratto Geofabrik, filtra sentieri/ricoveri/luoghi,
+# li carica su Supabase (schema `osm`, scambio atomico) e pubblica gli estratti
+# filtrati come asset della release `osm-estratto` (condivisione ODbL).
+#
+# Serve il secret SUPABASE_DB_URL: la stringa del *Session pooler* di Supabase
+# (Project Settings > Database > Connection string > Session pooler). La
+# connessione diretta e' solo IPv6, che i runner GitHub non hanno.
+#
+# I workflow pianificati girano solo dal branch di default (main).
+
+on:
+  schedule:
+    # Geofabrik pubblica l'estratto italiano nella notte (UTC).
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tolleranza_m:
+        description: "Tolleranza di semplificazione dei tracciati, in metri"
+        default: "10"
+        required: true
+      forza:
+        description: "Carica anche se i sentieri nuovi sono molti meno di quelli in uso"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # per aggiornare gli asset della release osm-estratto
+
+concurrency:
+  group: carica-osm
+  cancel-in-progress: false
+
+jobs:
+  carica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      REGIONE: europe/italy
+      TOLLERANZA_M: ${{ inputs.tolleranza_m || '10' }}
+      FORZA: ${{ inputs.forza && '--forza' || '' }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verifica la configurazione
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          [[ -n "$SUPABASE_DB_URL" ]] || { echo "manca il secret SUPABASE_DB_URL" >&2; exit 1; }
+          [[ "$TOLLERANZA_M" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "tolleranza non valida: $TOLLERANZA_M" >&2; exit 1; }
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Installa uv e osmium-tool
+        run: |
+          python -m pip install --upgrade uv
+          sudo apt-get update -q
+          sudo apt-get install -y -q osmium-tool
+
+      - name: Scarica l'estratto Geofabrik
+        run: |
+          url="https://download.geofabrik.de/${REGIONE}-latest.osm.pbf"
+          curl -fsSL --retry 3 -o originale.osm.pbf "$url"
+          curl -fsSL --retry 3 -o originale.osm.pbf.md5 "${url}.md5"
+          echo "$(cut -d' ' -f1 originale.osm.pbf.md5)  originale.osm.pbf" | md5sum -c -
+
+      - name: Filtra con osmium
+        run: |
+          osmium tags-filter originale.osm.pbf r/route=hiking -o sentieri.osm.pbf
+          osmium tags-filter originale.osm.pbf \
+            nw/tourism=alpine_hut,wilderness_hut n/amenity=shelter \
+            nw/natural=peak,saddle nw/place=village,hamlet,town,locality,isolated_dwelling \
+            -o punti.osm.pbf
+          rm originale.osm.pbf
+          ls -lh *.osm.pbf
+
+      - name: Carica su Supabase
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          uv run scripts/carica_osm.py \
+            --sentieri sentieri.osm.pbf \
+            --punti punti.osm.pbf \
+            --regione "$REGIONE" \
+            --tolleranza-m "$TOLLERANZA_M" \
+            $FORZA
+
+      - name: Pubblica gli estratti filtrati (ODbL)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          note="Estratti OSM filtrati usati da trekking-mcp, aggiornati ogni giorno.
+          Dati (c) contributori OpenStreetMap, disponibili con licenza ODbL 1.0
+          (https://opendatacommons.org/licenses/odbl/1-0/). Fonte: Geofabrik."
+          gh release view osm-estratto >/dev/null 2>&1 \
+            || gh release create osm-estratto --title "Estratto OSM (ODbL)" --notes "$note" --latest=false
+          gh release upload osm-estratto sentieri.osm.pbf punti.osm.pbf --clobber

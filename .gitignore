@@ -15,3 +15,7 @@ htmlcov/
 .idea/
 .vscode/
 .worktrees/
+
+# Supabase CLI
+supabase/.temp/
+supabase/.branches/
