@@ -117,11 +117,14 @@ def dirada(quotati: list[PuntoQuotato], massimo: int = MAX_PUNTI_RESTITUITI) -> 
     return [quotati[i] for i in indici]
 
 
-async def profilo(risorse: Risorse, punti: list[Coord], *, passo_m: float = PASSO_M_DEFAULT) -> ProfiloAltimetrico:
-    """Profilo altimetrico di una polilinea."""
-    campionati = campiona(punti, passo_m=passo_m)
-    elevazioni = await quote(risorse, campionati)
-
+def profilo_da_elevazioni(
+    punti: list[Coord],
+    campionati: list[Coord],
+    elevazioni: list[float | None],
+    *,
+    fonte: str = "open-meteo-elevation",
+) -> ProfiloAltimetrico:
+    """Aggrega un profilo da quote gia' ottenute (HTTP o DEM locale)."""
     quotati = [
         PuntoQuotato(coord=coord, quota_m=quota)
         for coord, quota in zip(campionati, elevazioni, strict=False)
@@ -130,7 +133,7 @@ async def profilo(risorse: Risorse, punti: list[Coord], *, passo_m: float = PASS
 
     if not quotati:
         raise FonteNonDisponibile(
-            fonte="open-meteo-elevation",
+            fonte=fonte,
             dettaglio="nessuna quota restituita per i punti campionati",
         )
 
@@ -149,3 +152,10 @@ async def profilo(risorse: Risorse, punti: list[Coord], *, passo_m: float = PASS
         punti_quotati=len(quotati),
         passo_effettivo_m=passo_effettivo,
     )
+
+
+async def profilo(risorse: Risorse, punti: list[Coord], *, passo_m: float = PASSO_M_DEFAULT) -> ProfiloAltimetrico:
+    """Profilo altimetrico di una polilinea."""
+    campionati = campiona(punti, passo_m=passo_m)
+    elevazioni = await quote(risorse, campionati)
+    return profilo_da_elevazioni(punti, campionati, elevazioni)

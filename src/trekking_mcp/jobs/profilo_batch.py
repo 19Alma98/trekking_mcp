@@ -180,6 +180,16 @@ async def esegui_batch_async(
     return ok, fail, saltati
 
 
+def _scrivi_riepilogo(ok: int, fail: int, saltati: int, *, limite: int, paralleli: int, titolo: str) -> None:
+    if sommario := os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(sommario, "a", encoding="utf-8") as f:
+            f.write(
+                f"## {titolo}\n\n"
+                f"ok: **{ok}** · fail DEM: **{fail}** · saltati: **{saltati}** · "
+                f"limite: {limite} · paralleli: {paralleli}\n\n"
+            )
+
+
 def esegui_batch(
     dsn: str,
     *,
@@ -201,11 +211,97 @@ def esegui_batch(
         log.error("errore database: %s", exc)
         return 1
 
-    if sommario := os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(sommario, "a", encoding="utf-8") as f:
-            f.write(
-                f"## Profili altimetrici (batch)\n\n"
-                f"ok: **{ok}** · fail DEM: **{fail}** · saltati: **{saltati}** · "
-                f"limite: {limite} · paralleli: {paralleli}\n\n"
-            )
+    _scrivi_riepilogo(ok, fail, saltati, limite=limite, paralleli=paralleli, titolo="Profili altimetrici (batch)")
     return 0
+
+
+def esegui_batch_dem_locale(
+    dsn: str,
+    dem: Any | None,
+    *,
+    limite: int = 500,
+    dry_run: bool = False,
+    fonte: str = "copernicus-glo90",
+) -> int:
+    """Come `esegui_batch`, ma le quote arrivano da un `DemLocale` (niente HTTP)."""
+    import psycopg
+    from psycopg.types.json import Json
+
+    from trekking_mcp.sources.elevation import campiona, profilo_da_elevazioni
+
+    if not dry_run and dem is None:
+        raise ValueError("serve un DemLocale se non e' --dry-run")
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute("SET statement_timeout = 0")
+            righe = conn.execute(SQL_CANDIDATI, (limite,)).fetchall()
+            if not righe:
+                log.info("nessun candidato da aggiornare")
+                if not dry_run:
+                    rimossi = conn.execute(SQL_CLEANUP_ORFANI).rowcount
+                    if rimossi:
+                        log.info("rimossi %s profili orfani", rimossi)
+                _scrivi_riepilogo(0, 0, 0, limite=limite, paralleli=1, titolo="Profili DEM locale")
+                return 0
+
+            log.info("candidati DEM locale: %s (limite %s)", len(righe), limite)
+            if dry_run:
+                for osm_id, _ in righe:
+                    log.info("  [dry-run] osm_id=%s", osm_id)
+                return 0
+
+            assert dem is not None
+            ok = fail = saltati = 0
+            for osm_id, geo in righe:
+                try:
+                    vertici = coords_da_geojson(geo)
+                except ValueError as exc:
+                    saltati += 1
+                    log.warning("saltato osm_id=%s: %s", osm_id, exc)
+                    continue
+                if len(vertici) < 2:
+                    saltati += 1
+                    log.warning("saltato osm_id=%s: tracciato con meno di due punti", osm_id)
+                    continue
+                try:
+                    campionati = campiona(vertici)
+                    elevazioni = dem.quote(campionati)
+                    profilo = profilo_da_elevazioni(vertici, campionati, elevazioni, fonte=fonte)
+                except FonteNonDisponibile as exc:
+                    fail += 1
+                    log.warning("fail osm_id=%s: DEM: %s", osm_id, exc.dettaglio or exc.fonte)
+                    continue
+                riga = riga_da_profilo(int(osm_id), profilo, fonte=fonte)
+                conn.execute(SQL_UPSERT, {**riga, "punti": Json(riga["punti"])})
+                ok += 1
+                log.info("ok osm_id=%s", osm_id)
+
+            rimossi = conn.execute(SQL_CLEANUP_ORFANI).rowcount
+            if rimossi:
+                log.info("rimossi %s profili orfani", rimossi)
+            log.info("riepilogo: ok=%s fail=%s saltati=%s", ok, fail, saltati)
+            _scrivi_riepilogo(ok, fail, saltati, limite=limite, paralleli=1, titolo="Profili DEM locale")
+    except psycopg.Error as exc:
+        log.error("errore database: %s", exc)
+        return 1
+    return 0
+
+
+def bbox_da_geojson_candidati(righe: list[tuple[Any, ...]]) -> tuple[float, float, float, float] | None:
+    """(sud, ovest, nord, est) dai vertici dei candidati; None se vuoto/invalidi."""
+    sud = ovest = nord = est = None
+    for _, geo in righe:
+        try:
+            vertici = coords_da_geojson(geo)
+        except ValueError:
+            continue
+        for p in vertici:
+            sud = p.lat if sud is None else min(sud, p.lat)
+            nord = p.lat if nord is None else max(nord, p.lat)
+            ovest = p.lon if ovest is None else min(ovest, p.lon)
+            est = p.lon if est is None else max(est, p.lon)
+    if sud is None or ovest is None or nord is None or est is None:
+        return None
+    return sud, ovest, nord, est

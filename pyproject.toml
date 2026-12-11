@@ -33,6 +33,9 @@ dev = [
     "ruff>=0.16",
     "mypy>=2.3",
 ]
+dem = [
+    "rasterio>=1.4",
+]
 
 [project.scripts]
 trekking-mcp = "trekking_mcp.__main__:main"
@@ -71,4 +74,8 @@ packages = ["trekking_mcp"]
 
 [[tool.mypy.overrides]]
 module = ["psycopg", "psycopg.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["rasterio", "rasterio.*"]
 ignore_missing_imports = true
