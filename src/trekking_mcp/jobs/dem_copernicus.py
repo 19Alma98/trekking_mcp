@@ -61,10 +61,10 @@ def scarica_tile(cartella: str, destinazione: Path, *, timeout_s: float = 120.0)
             destinazione.write_bytes(risposta.read())
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
-            log.info("tile assente (404): %s", cartella)
+            log.debug("tile assente (404): %s", cartella)
             return None
         raise
-    log.info("scaricato %s (%s bytes)", cartella, destinazione.stat().st_size)
+    log.debug("scaricato %s (%s bytes)", cartella, destinazione.stat().st_size)
     return destinazione
 
 
@@ -77,8 +77,10 @@ def scarica_riquadro(
     est: float = ITALIA_EST,
 ) -> list[Path]:
     """Scarica i tile del riquadro; salta i 404. Ritorna i path dei GeoTIFF presenti."""
+    richiesti = tiles_nel_riquadro(sud=sud, ovest=ovest, nord=nord, est=est)
     scaricati: list[Path] = []
-    for nome in tiles_nel_riquadro(sud=sud, ovest=ovest, nord=nord, est=est):
+    assenti = 0
+    for nome in richiesti:
         percorso = cartella / f"{nome}.tif"
         if percorso.is_file() and percorso.stat().st_size > 0:
             scaricati.append(percorso)
@@ -86,6 +88,9 @@ def scarica_riquadro(
         esito = scarica_tile(nome, percorso)
         if esito is not None:
             scaricati.append(esito)
+        else:
+            assenti += 1
+    log.info("tile DEM: %s pronti su %s richiesti (%s assenti/404)", len(scaricati), len(richiesti), assenti)
     return scaricati
 
 

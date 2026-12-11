@@ -165,7 +165,7 @@ async def esegui_batch_async(
         if riga is not None:
             conn.execute(SQL_UPSERT, {**riga, "punti": Json(riga["punti"])})
             ok += 1
-            log.info("ok osm_id=%s", osm_id)
+            log.debug("ok osm_id=%s", osm_id)
         elif errore and errore.startswith("DEM:"):
             fail += 1
             log.warning("fail osm_id=%s: %s", osm_id, errore)
@@ -276,7 +276,7 @@ def esegui_batch_dem_locale(
                 riga = riga_da_profilo(int(osm_id), profilo, fonte=fonte)
                 conn.execute(SQL_UPSERT, {**riga, "punti": Json(riga["punti"])})
                 ok += 1
-                log.info("ok osm_id=%s", osm_id)
+                log.debug("ok osm_id=%s", osm_id)
 
             rimossi = conn.execute(SQL_CLEANUP_ORFANI).rowcount
             if rimossi:
