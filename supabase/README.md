@@ -15,7 +15,7 @@ Dati (c) contributori OpenStreetMap, licenza [ODbL 1.0](https://opendatacommons.
 | Cache profili | schema `osm_cache` (non esposto da PostgREST) | tabella `sentieri_profilo`: aggregati DEM e punti diradati; sopravvive allo swap `osm` / `osm_nuovo` |
 | Caricatore | `scripts/carica_osm.py` | carica in `osm_nuovo`, semplifica i tracciati, scambia `osm_nuovo` → `osm` in una transazione |
 | Batch profili | `scripts/profilo_batch.py` (dopo il caricatore) | upsert in `osm_cache.sentieri_profilo`; usa il ruolo DB diretto, non l'API anon |
-| Pianificazione | `.github/workflows/carica-osm.yml` | ogni notte: Geofabrik → osmium → Supabase, e pubblica gli estratti filtrati nella release `osm-estratto` |
+| Pianificazione | `.github/workflows/carica-osm.yml` | ogni notte: Geofabrik → osmium → Supabase → batch profili DEM (`continue-on-error`), poi release `osm-estratto` |
 
 Il client anonimo puo' solo chiamare le funzioni: gli schemi `osm` e
 `osm_cache` non sono raggiungibili via REST (salvo `SELECT` sulla cache per i

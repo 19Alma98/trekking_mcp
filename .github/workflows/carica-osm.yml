@@ -35,7 +35,7 @@ concurrency:
 jobs:
   carica:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       REGIONE: europe/italy
       TOLLERANZA_M: ${{ inputs.tolleranza_m || '10' }}
@@ -88,6 +88,13 @@ jobs:
             --regione "$REGIONE" \
             --tolleranza-m "$TOLLERANZA_M" \
             $FORZA
+
+      - name: Precomputa profili altimetrici
+        continue-on-error: true
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          uv run scripts/profilo_batch.py --limite 5000 --paralleli 2
 
       - name: Pubblica gli estratti filtrati (ODbL)
         env:
