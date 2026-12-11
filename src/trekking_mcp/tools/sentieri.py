@@ -108,8 +108,9 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Usa `testo` per filtrare name/from/to/description (es. 'Mucrone'). "
             "Il numero del sentiero va in `ref` (es. '103'). "
             "Fonte: relation OSM route=hiking. "
-            "`difficolta_cai=sconosciuta` e `lunghezza_km` null sono normali (tag assenti): "
-            "non interpretarli come facile o corto. "
+            "`lunghezza_km`, dislivello e quote possono essere precomputati da cache Supabase; "
+            "`null` resta possibile (cache incompleta o solo Overpass). "
+            "`difficolta_cai=sconosciuta` e `lunghezza_km` null non significano facile o corto. "
             "In esplorazione di una zona preferisci esplora_zona; per una destinazione "
             "per nome preferisci sentieri_verso_localita."
         ),
@@ -164,9 +165,10 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
         description=(
             "Restituisce i dati di un sentiero dato l'ID della relation OSM. "
             "Necessario solo se non hai gia' i campi da cerca_sentieri: non richiama "
-            "dati diversi dalla search sui tag. "
-            "`difficolta_cai=sconosciuta` e `lunghezza_km` null sono normali (tag assenti): "
-            "non interpretarli come facile o corto."
+            "dati diversi dalle liste equivalenti. "
+            "`lunghezza_km`, dislivello e quote possono essere precomputati da cache; "
+            "`null` resta possibile. `difficolta_cai=sconosciuta` e `lunghezza_km` null "
+            "non significano facile o corto."
         ),
     )
     async def dettaglio_sentiero(
@@ -204,8 +206,9 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Con vicino_a_lat/lon usa raggio_geocode_km (default 30) per il geocoding; "
             "raggio_km (default 5) vale solo per sentieri e ricoveri. "
             "Preferisci questo a una catena di cerca_localita + cerca_sentieri. "
-            "`difficolta_cai=sconosciuta` e `lunghezza_km` null sono normali (tag assenti): "
-            "non interpretarli come facile o corto. "
+            "`lunghezza_km`, dislivello e quote possono essere precomputati da cache; "
+            "`null` resta possibile (cache incompleta o solo Overpass). "
+            "`difficolta_cai=sconosciuta` e `lunghezza_km` null non significano facile o corto. "
             "Se le fonti OSM degradano dopo il geocoding, restituisce la localita' con sentieri "
             "vuoti e avvisi (non e' un errore di toponimo). Per esplorare una zona senza "
             "destinazione fissa preferisci esplora_zona."

@@ -45,15 +45,21 @@ Regole d'uso:
   cerca_sentieri + piu sentieri_verso_localita in esplorazione.
 - Destinazione nominata ("verso il Mucrone"): preferisci `sentieri_verso_localita`
   (con coordinate di partenza in vicino_a_* se le hai). Poi eventualmente
-  `valuta_gita` o `profilo_altimetrico` sul ref scelto.
+  `valuta_gita` o `profilo_altimetrico` sul ref scelto; `profilo_altimetrico`
+  preferisce il profilo gia' in cache Supabase se presente.
+- Nelle liste (`esplora_zona`, `cerca_sentieri`, `sentieri_verso_localita`) i
+  sentieri possono includere `lunghezza_km`, dislivello e quote precomputati
+  da cache (o lunghezza da geometria caricata); con solo Overpass o cache
+  incompleta i campi restano null.
 - Fonti OSM: se configurato, il server usa un database Supabase e Overpass resta
   solo come fallback. Non trattare Overpass come fonte primaria.
 - Parallelismo: con Supabase tipicamente puoi parallelizzare letture OSM. Se una
   risposta riporta avvisi di degradazione o fallback, serializza e preferisci i
   compositi. Meteo, zona valanghe e bollettino si possono parallelizzare con OSM.
 - La copertura OSM non e' uniforme: l'assenza di un sentiero non significa che
-  non esista; difficolta' `sconosciuta` e `lunghezza_km` null non significano
-  facile o corto (tag assenti, non valori rassicuranti).
+  non esista; difficolta' `sconosciuta` e `lunghezza_km` null (o dislivello
+  assente) non significano facile, corto o piano — dati mancanti, non valori
+  rassicuranti.
 - Non filtrare con operatore=CAI di default: su OSM molti sentieri CAI non hanno
   il tag operator; un filtro vuoto non significa che non esistano. Usalo solo se
   l'utente chiede esplicitamente un ente.

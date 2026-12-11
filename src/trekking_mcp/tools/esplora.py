@@ -112,9 +112,12 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Punto di ingresso per esplorare una zona (cime, sentieri, rifugi) intorno a "
             "coordinate o a un toponimo, in una sola chiamata. Preferisci questo a catene di "
             "cerca_localita + cerca_sentieri + sentieri_verso_localita quando l'utente chiede "
-            "un trekking vicino a un posto o una cima generica nella zona. Non include profilo "
-            "altimetrico ne' meteo: dopo aver scelto un ref usa profilo_altimetrico o valuta_gita. "
-            "difficolta_cai=sconosciuta e lunghezza_km null sono normali (tag assenti)."
+            "un trekking vicino a un posto o una cima generica nella zona. Non calcola il profilo "
+            "a runtime ne' il meteo: espone aggregati gia' in cache (lunghezza, dislivello, quote) "
+            "quando disponibili; dopo aver scelto un ref usa profilo_altimetrico (cache-first) o "
+            "valuta_gita. `lunghezza_km` e dislivello null restano possibili (cache incompleta o "
+            "solo Overpass); non interpretarli come corto o piano. `difficolta_cai=sconosciuta` "
+            "indica tag assente, non facilita'."
         ),
     )
     async def esplora_zona(

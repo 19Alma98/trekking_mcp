@@ -134,6 +134,13 @@ async def test_le_istruzioni_spiegano_i_campi_osm_incompleti(mcp):
     assert "lunghezza_km" in testo or "lunghezza" in testo
 
 
+async def test_le_istruzioni_spiegano_metriche_precomputate(mcp):
+    testo = (mcp.instructions or "").casefold()
+    assert "precomput" in testo or "cache" in testo
+    assert "dislivello" in testo
+    assert "profilo_altimetrico" in (mcp.instructions or "")
+
+
 async def test_le_istruzioni_indirizzano_ai_tool_di_lookup(mcp):
     assert "zona_valanghe_da_coordinate" in mcp.instructions
     assert "cerca_localita" in mcp.instructions
@@ -157,6 +164,7 @@ async def test_cerca_sentieri_description_spiega_osm_incompleto(mcp):
     testo = (tool.description or "").lower()
     assert "sconosciuta" in testo
     assert "lunghezza" in testo
+    assert "precomput" in testo or "cache" in testo
 
 
 async def test_prepara_gita_preferisce_sentieri_verso_localita(mcp):
