@@ -96,7 +96,8 @@ SET search_path TO {SCHEMA_NUOVO}, extensions, public;
 CREATE TABLE sentieri (
     osm_id bigint PRIMARY KEY,
     tags jsonb NOT NULL,
-    centro geometry(Point, 4326)
+    centro geometry(Point, 4326),
+    lunghezza_m double precision
 );
 CREATE TABLE sentieri_tracciato (
     osm_id bigint PRIMARY KEY,
@@ -373,6 +374,17 @@ def main() -> int:
         copia(conn, "luoghi", "osm_tipo, osm_id, tags, geom", luoghi)
         log(f"caricamento tracciati (tolleranza {args.tolleranza_m} m)...")
         carica_tracciati(conn, tracciati, args.tolleranza_m)
+        log("calcolo lunghezza_m dai tracciati...")
+        conn.execute(
+            """
+            UPDATE sentieri s
+            SET lunghezza_m = ST_Length(t.geom::geography)
+            FROM sentieri_tracciato t
+            WHERE t.osm_id = s.osm_id
+            """
+        )
+        con_lunghezza = conn.execute("SELECT count(*) FROM sentieri WHERE lunghezza_m IS NOT NULL").fetchone()[0]
+        log(f"  sentieri con lunghezza_m: {con_lunghezza}")
         conn.execute("DROP TABLE tracciato_grezzo")
 
         meta = {
