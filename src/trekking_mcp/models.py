@@ -68,9 +68,25 @@ class Sentiero(BaseModel):
     lunghezza_km: float | None = Field(
         default=None,
         description=(
-            "Da tag OSM `distance`; null = tag assente, non lunghezza 0. "
-            "Per km reali usa profilo_altimetrico o valuta_gita(con_profilo=true)"
+            "Lunghezza in km: preferenza valore precomputato (profilo/geometria DEM), "
+            "poi tag OSM `distance`; null = sconosciuta, non 0"
         ),
+    )
+    dislivello_positivo_m: int | None = Field(
+        default=None,
+        description="Dislivello positivo precomputato (m); null = non in cache",
+    )
+    dislivello_negativo_m: int | None = Field(
+        default=None,
+        description="Dislivello negativo precomputato (m); null = non in cache",
+    )
+    quota_minima_m: int | None = Field(
+        default=None,
+        description="Quota minima precomputata (m); null = non in cache",
+    )
+    quota_massima_m: int | None = Field(
+        default=None,
+        description="Quota massima precomputata (m); null = non in cache",
     )
     centro: Coord | None = Field(default=None, description="Centroide approssimato")
     distanza_km: float | None = Field(

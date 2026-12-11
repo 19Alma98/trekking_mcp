@@ -87,7 +87,10 @@ def sentiero_da_relation(rel: OverpassElement) -> Sentiero:
     if c := rel.get("center"):
         centro = Coord(lat=c["lat"], lon=c["lon"])
 
-    lunghezza = _lunghezza_km_da_tag(tags.get("distance"))
+    agg = rel.get("profilo_aggregato") or {}
+    lunghezza = agg.get("lunghezza_km")
+    if lunghezza is None:
+        lunghezza = _lunghezza_km_da_tag(tags.get("distance"))
 
     return Sentiero(
         osm_relation_id=rel["id"],
@@ -101,6 +104,10 @@ def sentiero_da_relation(rel: OverpassElement) -> Sentiero:
         difficolta_cai=SAC_TO_CAI.get(sac, DifficoltaCAI.SCONOSCIUTA) if sac else DifficoltaCAI.SCONOSCIUTA,
         visibilita=tags.get("trail_visibility"),
         lunghezza_km=lunghezza,
+        dislivello_positivo_m=agg.get("dislivello_positivo_m"),
+        dislivello_negativo_m=agg.get("dislivello_negativo_m"),
+        quota_minima_m=agg.get("quota_minima_m"),
+        quota_massima_m=agg.get("quota_massima_m"),
         centro=centro,
         osm_url=f"https://www.openstreetmap.org/relation/{rel['id']}",
     )

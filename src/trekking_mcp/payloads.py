@@ -18,6 +18,14 @@ class OverpassMember(TypedDict, total=False):
     geometry: list[OverpassGeometryPoint]
 
 
+class ProfiloAggregato(TypedDict, total=False):
+    lunghezza_km: float
+    dislivello_positivo_m: int
+    dislivello_negativo_m: int
+    quota_minima_m: int
+    quota_massima_m: int
+
+
 class OverpassElement(TypedDict, total=False):
     type: str
     id: int
@@ -26,6 +34,7 @@ class OverpassElement(TypedDict, total=False):
     lat: float
     lon: float
     members: list[OverpassMember]
+    profilo_aggregato: ProfiloAggregato
 
 
 class OverpassResponse(TypedDict, total=False):

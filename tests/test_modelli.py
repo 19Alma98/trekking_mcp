@@ -54,14 +54,56 @@ def test_lo_schema_di_sentiero_spiega_i_campi_osm_incompleti():
     props = Sentiero.model_json_schema()["properties"]
     assert "sconosciuta" in props["difficolta_cai"]["description"].lower()
     assert "facile" in props["difficolta_cai"]["description"].lower()
-    assert (
-        "null" in props["lunghezza_km"]["description"].lower()
-        or "assente" in props["lunghezza_km"]["description"].lower()
-    )
+    lunghezza_desc = props["lunghezza_km"]["description"].lower()
+    assert "null" in lunghezza_desc or "assente" in lunghezza_desc or "sconosciut" in lunghezza_desc
+    assert "precomput" in lunghezza_desc or "profilo" in lunghezza_desc
+    assert "tag" in lunghezza_desc or "distance" in lunghezza_desc
     assert (
         "non mappato" in props["sac_scale"]["description"].lower()
         or "assente" in props["sac_scale"]["description"].lower()
     )
+
+
+def test_profilo_aggregato_preferisce_lunghezza_precomputata_al_tag():
+    s = sentiero_da_relation(
+        {
+            "type": "relation",
+            "id": 9,
+            "tags": {"route": "hiking", "distance": "3"},
+            "profilo_aggregato": {
+                "lunghezza_km": 12.4,
+                "dislivello_positivo_m": 850,
+                "dislivello_negativo_m": 820,
+                "quota_minima_m": 620,
+                "quota_massima_m": 1470,
+            },
+        }
+    )
+    assert s.lunghezza_km == pytest.approx(12.4)
+    assert s.dislivello_positivo_m == 850
+    assert s.dislivello_negativo_m == 820
+    assert s.quota_minima_m == 620
+    assert s.quota_massima_m == 1470
+    assert s.profilo is None
+
+
+def test_senza_profilo_aggregato_usa_tag_distance():
+    s = sentiero_da_relation({"type": "relation", "id": 10, "tags": {"route": "hiking", "distance": "8.5 km"}})
+    assert s.lunghezza_km == pytest.approx(8.5)
+    assert s.dislivello_positivo_m is None
+
+
+def test_profilo_aggregato_solo_lunghezza_senza_dislivello():
+    s = sentiero_da_relation(
+        {
+            "type": "relation",
+            "id": 11,
+            "tags": {"route": "hiking", "distance": "99"},
+            "profilo_aggregato": {"lunghezza_km": 4.2},
+        }
+    )
+    assert s.lunghezza_km == pytest.approx(4.2)
+    assert s.dislivello_positivo_m is None
 
 
 def test_lo_schema_di_ricovero_spiega_i_contatti_opzionali():
