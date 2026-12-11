@@ -17,7 +17,17 @@ from typing import TYPE_CHECKING, cast
 
 from trekking_mcp.config import Config
 from trekking_mcp.constants import OVERPASS_MARGINE_TIMEOUT_S, OVERPASS_TESTO_MAX_LEN
-from trekking_mcp.models import SAC_TO_CAI, Coord, DifficoltaCAI, Ricovero, SacScale, Sentiero, TipoRicovero
+from trekking_mcp.models import (
+    SAC_TO_CAI,
+    Coord,
+    DifficoltaCAI,
+    ProfiloAltimetrico,
+    PuntoQuotato,
+    Ricovero,
+    SacScale,
+    Sentiero,
+    TipoRicovero,
+)
 from trekking_mcp.payloads import OverpassElement, OverpassResponse
 
 if TYPE_CHECKING:
@@ -461,3 +471,27 @@ async def leggi_geometria(risorse: Risorse, osm_relation_id: int) -> tuple[Senti
     if not ha_membri_way(relazione):
         return sentiero_da_relation(relazione), []
     return sentiero_da_relation(relazione), polilinea(relazione)
+
+
+async def leggi_profilo(risorse: Risorse, osm_relation_id: int) -> ProfiloAltimetrico | None:
+    if risorse.supabase is None:
+        return None
+    dati = await risorse.supabase.rpc_json("osm_leggi_profilo", {"relation_id": osm_relation_id})
+    if not isinstance(dati, dict) or dati.get("lunghezza_km") is None:
+        return None
+    punti_raw = dati.get("punti") or []
+    punti = [
+        PuntoQuotato(coord=Coord(lat=p["lat"], lon=p["lon"]), quota_m=float(p["quota_m"]))
+        for p in punti_raw
+        if isinstance(p, dict) and "lat" in p and "lon" in p and "quota_m" in p
+    ]
+    return ProfiloAltimetrico(
+        punti=punti,
+        lunghezza_km=float(dati["lunghezza_km"]),
+        dislivello_positivo_m=int(dati["dislivello_positivo_m"]),
+        dislivello_negativo_m=int(dati["dislivello_negativo_m"]),
+        quota_minima_m=dati.get("quota_minima_m"),
+        quota_massima_m=dati.get("quota_massima_m"),
+        punti_quotati=dati.get("punti_quotati"),
+        passo_effettivo_m=dati.get("passo_effettivo_m"),
+    )

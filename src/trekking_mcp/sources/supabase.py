@@ -76,3 +76,24 @@ class Supabase:
             self.sospendi()
             return None
         return cast(OverpassResponse, dati)
+
+    async def rpc_json(self, funzione: str, argomenti: Mapping[str, Any]) -> Any | None:
+        """RPC che restituisce un oggetto JSON arbitrario (non solo Overpass elements)."""
+        if not self.disponibile:
+            return None
+        try:
+            dati = await self._http.json(
+                "POST",
+                f"{self._config.supabase_url}/rest/v1/rpc/{funzione}",
+                fonte=FONTE,
+                ttl_s=self._config.ttl_overpass_s,
+                max_retry=1,
+                timeout=self._config.supabase_timeout_s,
+                headers={"apikey": self._config.supabase_chiave},
+                json=dict(argomenti),
+            )
+        except FonteNonDisponibile as exc:
+            log.warning("supabase non disponibile (%s): salto %s", exc, funzione)
+            self.sospendi()
+            return None
+        return dati
