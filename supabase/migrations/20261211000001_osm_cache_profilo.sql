@@ -26,6 +26,9 @@ create table if not exists osm_cache.sentieri_profilo (
 grant usage on schema osm_cache to anon, authenticated;
 grant select on osm_cache.sentieri_profilo to anon, authenticated;
 
+-- Finestra di deploy: le RPC usano lunghezza_m prima del prossimo swap osm_nuovo.
+alter table if exists osm.sentieri add column if not exists lunghezza_m double precision;
+
 -- Equivalente di `query_sentieri`: relation route=hiking il cui tracciato tocca
 -- il riquadro, con i filtri opzionali su ref, ente e testo. Ordinate per
 -- distanza dal centro del riquadro, cosi' il tetto `limite` tiene le piu' vicine.

@@ -473,11 +473,27 @@ async def leggi_geometria(risorse: Risorse, osm_relation_id: int) -> tuple[Senti
     return sentiero_da_relation(relazione), polilinea(relazione)
 
 
+def _int_cache_campo(dati: dict[str, object], chiave: str) -> int | None:
+    if chiave not in dati:
+        return None
+    valore = dati[chiave]
+    if isinstance(valore, bool) or not isinstance(valore, (int, float, str)):
+        return None
+    try:
+        return int(valore)
+    except ValueError:
+        return None
+
+
 async def leggi_profilo(risorse: Risorse, osm_relation_id: int) -> ProfiloAltimetrico | None:
     if risorse.supabase is None:
         return None
     dati = await risorse.supabase.rpc_json("osm_leggi_profilo", {"relation_id": osm_relation_id})
     if not isinstance(dati, dict) or dati.get("lunghezza_km") is None:
+        return None
+    dislivello_positivo_m = _int_cache_campo(dati, "dislivello_positivo_m")
+    dislivello_negativo_m = _int_cache_campo(dati, "dislivello_negativo_m")
+    if dislivello_positivo_m is None or dislivello_negativo_m is None:
         return None
     punti_raw = dati.get("punti") or []
     punti = [
@@ -485,11 +501,13 @@ async def leggi_profilo(risorse: Risorse, osm_relation_id: int) -> ProfiloAltime
         for p in punti_raw
         if isinstance(p, dict) and "lat" in p and "lon" in p and "quota_m" in p
     ]
+    if len(punti) < 2:
+        return None
     return ProfiloAltimetrico(
         punti=punti,
         lunghezza_km=float(dati["lunghezza_km"]),
-        dislivello_positivo_m=int(dati["dislivello_positivo_m"]),
-        dislivello_negativo_m=int(dati["dislivello_negativo_m"]),
+        dislivello_positivo_m=dislivello_positivo_m,
+        dislivello_negativo_m=dislivello_negativo_m,
         quota_minima_m=dati.get("quota_minima_m"),
         quota_massima_m=dati.get("quota_massima_m"),
         punti_quotati=dati.get("punti_quotati"),

@@ -33,9 +33,11 @@ per la licenza ODbL, e' negli asset della release `osm-estratto`.
   `round(lunghezza_m / 1000, 2)` dalla geometria caricata.
 - `osm_leggi_profilo(relation_id)` restituisce aggregati completi + array `punti`
   (diradati); `null` se non c'e' cache per quel sentiero.
-- Dopo il deploy di questa migrazione serve almeno un **nuovo caricamento OSM**
-  (workflow o `carica_osm.py`) per popolare `lunghezza_m` sulle relation; i profili
-  DEM compaiono quando gira il batch `profilo_batch.py`.
+- La stessa migrazione aggiunge `lunghezza_m` a `osm.sentieri` se manca, così le RPC
+  non falliscono tra `db push` e il prossimo caricamento notturno che ricrea le tabelle.
+- Dopo il deploy serve comunque almeno un **nuovo caricamento OSM** (workflow o
+  `carica_osm.py`) per valorizzare `lunghezza_m` sulle relation; i profili DEM compaiono
+  quando gira il batch `profilo_batch.py`.
 
 Spazio atteso (misura del 10/12/2026, tracciati semplificati a 5 m): circa
 160 MB, che con 10 m scende ancora. Durante il caricamento convivono la copia

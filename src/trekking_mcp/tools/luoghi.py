@@ -103,14 +103,26 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
         description=(
             "Calcola lunghezza reale e dislivello positivo e negativo di un sentiero. "
             "Preferisce il profilo precomputato in cache Supabase; altrimenti scarica la "
-            "geometria e campiona le quote su DEM (piu' lento). Usalo dopo una ricerca o un "
-            "dettaglio sentiero, quando serve il dislivello, non in esplorazione."
+            "geometria e campiona le quote su DEM (piu' lento). Il parametro `passo_m` vale "
+            "solo sul percorso DEM live; se la risposta viene dalla cache, i punti e il passo "
+            "effettivo sono quelli salvati dal batch, senza ricalcolo. Usalo dopo una ricerca "
+            "o un dettaglio sentiero, quando serve il dislivello, non in esplorazione."
         ),
     )
     async def profilo_altimetrico(
         ctx: Context,
         osm_relation_id: Annotated[int, Field(description="Relation OSM del sentiero", gt=0)],
-        passo_m: Annotated[float, Field(description="Distanza fra i punti campionati, in metri", ge=25, le=500)] = 100,
+        passo_m: Annotated[
+            float,
+            Field(
+                description=(
+                    "Distanza fra i punti campionati sul DEM, in metri (ignorato se il profilo "
+                    "viene dalla cache Supabase)"
+                ),
+                ge=25,
+                le=500,
+            ),
+        ] = 100,
     ) -> ProfiloAltimetrico:
         await ctx.report_progress(0, 2, "Cerco il profilo in cache")
         cached = await overpass.leggi_profilo(risorse, osm_relation_id)

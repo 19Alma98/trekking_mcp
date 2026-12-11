@@ -56,3 +56,65 @@ async def test_leggi_profilo_assente_restituisce_none(monkeypatch, risorse):
     assert risorse.supabase is not None
     monkeypatch.setattr(risorse.supabase, "rpc_json", fake_rpc_json)
     assert await overpass.leggi_profilo(risorse, 99) is None
+
+
+def _payload_profilo_base(**override):
+    base = {
+        "osm_relation_id": 42,
+        "lunghezza_km": 5.5,
+        "dislivello_positivo_m": 400,
+        "dislivello_negativo_m": 390,
+        "quota_minima_m": 700,
+        "quota_massima_m": 1100,
+        "passo_effettivo_m": 100,
+        "punti_quotati": 2,
+        "punti": [
+            {"lat": 45.0, "lon": 7.0, "quota_m": 700},
+            {"lat": 45.01, "lon": 7.01, "quota_m": 1100},
+        ],
+        "fonte": "open-meteo",
+    }
+    base.update(override)
+    return base
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "dislivello_positivo_m,dislivello_negativo_m",
+    [
+        (None, 390),
+        (400, None),
+        ("n/a", 390),
+        (400, "bad"),
+    ],
+)
+async def test_leggi_profilo_dislivello_incompleto_none(
+    monkeypatch, risorse, dislivello_positivo_m, dislivello_negativo_m
+):
+    async def fake_rpc_json(funzione, argomenti):
+        return _payload_profilo_base(
+            dislivello_positivo_m=dislivello_positivo_m,
+            dislivello_negativo_m=dislivello_negativo_m,
+        )
+
+    assert risorse.supabase is not None
+    monkeypatch.setattr(risorse.supabase, "rpc_json", fake_rpc_json)
+    assert await overpass.leggi_profilo(risorse, 42) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "punti",
+    [
+        [],
+        [{"lat": 45.0, "lon": 7.0, "quota_m": 700}],
+        [{"lat": 45.0, "lon": 7.0}],  # punto incompleto, filtrato
+    ],
+)
+async def test_leggi_profilo_pochi_punti_none(monkeypatch, risorse, punti):
+    async def fake_rpc_json(funzione, argomenti):
+        return _payload_profilo_base(punti=punti)
+
+    assert risorse.supabase is not None
+    monkeypatch.setattr(risorse.supabase, "rpc_json", fake_rpc_json)
+    assert await overpass.leggi_profilo(risorse, 42) is None
