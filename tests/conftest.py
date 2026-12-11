@@ -32,8 +32,12 @@ def _ambiente_pulito(monkeypatch):
         "HTTP_RATE_LIMIT_BURST",
         "HTTP_RATE_LIMIT_MAX_KEYS",
         "HTTP_TRUST_PROXY",
+        "OVERPASS_TIMEOUT",
     ):
         monkeypatch.delenv(chiave, raising=False)
+    # Di default i test parlano con un solo server Overpass (quello mockato):
+    # i test sulle riserve le configurano esplicitamente.
+    monkeypatch.setenv("OVERPASS_RISERVE", "")
 
 
 @pytest.fixture

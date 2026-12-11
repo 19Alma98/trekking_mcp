@@ -61,7 +61,7 @@ def intestazione(config: Config) -> str:
     perche' era duplicata in `luoghi_simili` — due copie della stessa stringa che
     potevano divergere sul valore che conta.
     """
-    secondi = max(1, int(config.timeout_s) - OVERPASS_MARGINE_TIMEOUT_S)
+    secondi = max(1, int(config.overpass_timeout_s) - OVERPASS_MARGINE_TIMEOUT_S)
     return f"[out:json][timeout:{secondi}];"
 
 
@@ -297,8 +297,12 @@ def polilinea(elemento: OverpassElement) -> list[Coord]:
 
 
 async def esegui(risorse: Risorse, ql: str, *, ttl_s: int | None = None) -> OverpassResponse:
-    """Esegue una query QL. Il semaforo Overpass vale solo per le richieste in rete:
-    un cache hit non resta in coda dietro una query lenta di un altro tool."""
+    """Esegue una query QL, passando ai server di riserva se il principale non risponde.
+
+    Il semaforo Overpass vale solo per le richieste in rete: un cache hit non
+    resta in coda dietro una query lenta di un altro tool. La chiave di cache e'
+    quella del server principale, qualunque server abbia risposto.
+    """
     return cast(
         OverpassResponse,
         await risorse.http.json(
@@ -308,6 +312,8 @@ async def esegui(risorse: Risorse, ql: str, *, ttl_s: int | None = None) -> Over
             ttl_s=ttl_s if ttl_s is not None else risorse.config.ttl_overpass_s,
             max_retry=2,
             guardia=risorse.overpass,
+            riserve=risorse.config.overpass_riserve,
+            timeout=risorse.config.overpass_timeout_s,
             data={"data": ql},
         ),
     )

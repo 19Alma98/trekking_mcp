@@ -1,0 +1,139 @@
+# Dati OSM su Supabase
+
+Sentieri, ricoveri e luoghi OpenStreetMap in un database Supabase (Postgres +
+PostGIS), aggiornati ogni giorno, interrogabili con funzioni RPC in sola lettura.
+Le risposte hanno la stessa forma di Overpass (`{"elements": [...]}`).
+
+Dati (c) contributori OpenStreetMap, licenza [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+## Com'e' fatto
+
+| Pezzo | Dove | Cosa fa |
+|---|---|---|
+| Funzioni RPC | `supabase/migrations/*_osm_api.sql` | API pubblica in `public`: `osm_cerca_sentieri`, `osm_cerca_ricoveri`, `osm_luoghi_nel_riquadro`, `osm_leggi_sentiero`, `osm_leggi_geometria`, `osm_info` |
+| Tabelle | schema `osm` (non esposto da PostgREST) | create e sostituite ogni giorno dal caricatore |
+| Caricatore | `scripts/carica_osm.py` | carica in `osm_nuovo`, semplifica i tracciati, scambia `osm_nuovo` → `osm` in una transazione |
+| Pianificazione | `.github/workflows/carica-osm.yml` | ogni notte: Geofabrik → osmium → Supabase, e pubblica gli estratti filtrati nella release `osm-estratto` |
+
+Il client anonimo puo' solo chiamare le funzioni: lo schema `osm` non e'
+raggiungibile via REST, quindi nessuno puo' scaricare le tabelle intere
+dall'API. La copia completa dei dati, dovuta per la licenza ODbL, e' negli
+asset della release `osm-estratto`.
+
+Spazio atteso (misura del 10/12/2026, tracciati semplificati a 5 m): circa
+160 MB, che con 10 m scende ancora. Durante il caricamento convivono la copia
+nuova e quella in uso, quindi il picco e' circa il doppio: resta dentro i 500 MB
+del piano gratuito.
+
+## 1. Creare il progetto
+
+Serve la [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started)
+(`brew install supabase/tap/supabase`, oppure `npx supabase ...` senza installarla).
+
+```bash
+supabase login
+```
+
+```bash
+supabase orgs list
+```
+
+Regione europea, vicina ai server di Overpass e agli utenti:
+
+```bash
+supabase projects create trekking-mcp --org-id <ID_ORGANIZZAZIONE> --region eu-central-1 --db-password '<PASSWORD_DB>'
+```
+
+Il comando stampa il *project ref* (una stringa tipo `abcdefghijklmnopqrst`).
+In alternativa si crea il progetto dalla dashboard (New project) e si copia il
+ref dall'URL.
+
+## 2. Applicare lo schema
+
+Dalla radice del repository:
+
+```bash
+supabase init
+```
+
+```bash
+supabase link --project-ref <PROJECT_REF>
+```
+
+```bash
+supabase db push
+```
+
+`supabase init` crea `supabase/config.toml` (si puo' committare); se chiede di
+generare impostazioni per VS Code, rispondere no. Senza CLI: aprire la
+dashboard, SQL Editor, incollare il contenuto della migrazione ed eseguirlo.
+
+Le funzioni esistono da subito, ma rispondono con errore finche' il primo
+caricamento non crea lo schema `osm`.
+
+## 3. Collegare GitHub Actions
+
+1. Dashboard Supabase → pulsante **Connect** → **Session pooler**: copiare la
+   stringa `postgresql://postgres.<PROJECT_REF>:[YOUR-PASSWORD]@...pooler.supabase.com:5432/postgres`
+   e mettere la password al posto di `[YOUR-PASSWORD]`. La *Direct connection* non va:
+   e' solo IPv6, e i runner GitHub non lo supportano.
+2. GitHub → repository → Settings → Secrets and variables → Actions →
+   **New repository secret**: nome `SUPABASE_DB_URL`, valore la stringa sopra.
+
+Con la CLI di GitHub:
+
+```bash
+gh secret set SUPABASE_DB_URL --repo 19Alma98/trekking_mcp
+```
+
+## 4. Primo caricamento
+
+Il workflow pianificato gira solo da `main`. Dopo il merge, il primo
+caricamento si lancia a mano (Actions → *Carica dati OSM su Supabase* → Run
+workflow), oppure:
+
+```bash
+gh workflow run carica-osm.yml --repo 19Alma98/trekking_mcp
+```
+
+Dura circa mezz'ora: quasi tutta e' il download da Geofabrik.
+
+## 5. Verificare
+
+La chiave pubblica (`anon`) e l'URL del progetto sono in Project Settings → API.
+
+```bash
+curl -s "https://<PROJECT_REF>.supabase.co/rest/v1/rpc/osm_info" \
+  -H "apikey: <ANON_KEY>" -H "Content-Type: application/json" -d '{}'
+```
+
+Sentieri attorno a Oropa:
+
+```bash
+curl -s "https://<PROJECT_REF>.supabase.co/rest/v1/rpc/osm_cerca_sentieri" \
+  -H "apikey: <ANON_KEY>" -H "Content-Type: application/json" \
+  -d '{"sud": 45.60, "ovest": 7.94, "nord": 45.66, "est": 8.02}'
+```
+
+## Caricare in locale
+
+Con un Postgres + PostGIS qualsiasi (lo schema `extensions` e i ruoli `anon` e
+`authenticated` devono esistere, come su Supabase):
+
+```bash
+DATABASE_URL=postgresql://... uv run scripts/carica_osm.py --sentieri sentieri.osm.pbf --punti punti.osm.pbf
+```
+
+Opzioni utili: `--senza-scambio` carica in `osm_nuovo` e si ferma; `--forza`
+salta il controllo che blocca lo scambio se i sentieri nuovi sono meno del 90%
+di quelli in uso.
+
+## Limiti del piano gratuito
+
+- 500 MB di database per progetto.
+- Un progetto gratuito va in pausa dopo una settimana con poche query degli
+  utenti: il caricamento notturno potrebbe non bastare a tenerlo sveglio. Il
+  server MCP deve quindi poter tornare a Overpass quando Supabase non risponde.
+- Il ruolo `anon` ha un timeout di 3 s per query: le funzioni usano indici
+  spaziali e restano molto sotto, ma riquadri enormi (oltre i 50 km di raggio
+  che il server ammette) potrebbero avvicinarsi.

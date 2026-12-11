@@ -48,10 +48,10 @@ def test_intestazione_overpass_non_va_a_timeout_zero_o_negativo():
 
     from trekking_mcp.config import Config
 
-    config = replace(Config(), timeout_s=3.0)
+    config = replace(Config(), overpass_timeout_s=3.0)
     assert overpass.intestazione(config) == "[out:json][timeout:1];"
 
-    config_ok = replace(Config(), timeout_s=30.0)
+    config_ok = replace(Config(), overpass_timeout_s=30.0)
     assert overpass.intestazione(config_ok) == "[out:json][timeout:25];"
 
 

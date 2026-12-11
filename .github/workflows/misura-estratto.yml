@@ -1,0 +1,117 @@
+name: Misura estratto OSM
+
+# Misura quanto spazio occuperebbero in Postgres/PostGIS i dati OSM che servono
+# al server (sentieri, ricoveri, luoghi), per decidere se e come portarli su un
+# database (es. Supabase, piano gratuito da 500 MB). Non tocca il server ne' i
+# test: scarica l'estratto Geofabrik, lo filtra con osmium, lo carica in un
+# PostGIS usa-e-getta e riporta righe, MB e scenari nel riepilogo del run.
+#
+# Il trigger `push` sui branch claude/** serve a farlo girare finche' il
+# workflow non e' su main (workflow_dispatch funziona solo da li'); va tolto
+# quando il workflow viene unito.
+
+on:
+  workflow_dispatch:
+    inputs:
+      regione:
+        description: "Percorso Geofabrik senza suffisso, es. europe/italy o europe/italy/nord-ovest"
+        default: "europe/italy"
+        required: true
+      tolleranza_m:
+        description: "Tolleranza di semplificazione dei tracciati, in metri"
+        default: "5"
+        required: true
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ".github/workflows/misura-estratto.yml"
+      - "scripts/misura_estratto.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: misura-estratto-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  misura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      REGIONE: ${{ inputs.regione || 'europe/italy' }}
+      TOLLERANZA_M: ${{ inputs.tolleranza_m || '5' }}
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Installa uv e osmium-tool
+        run: |
+          python -m pip install --upgrade uv
+          sudo apt-get update -q
+          sudo apt-get install -y -q osmium-tool
+          osmium --version | head -1
+
+      - name: Verifica i parametri
+        run: |
+          [[ "$REGIONE" =~ ^[a-z0-9/_-]+$ ]] || { echo "regione non valida: $REGIONE" >&2; exit 1; }
+          [[ "$TOLLERANZA_M" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "tolleranza non valida: $TOLLERANZA_M" >&2; exit 1; }
+
+      - name: Scarica l'estratto Geofabrik
+        run: |
+          url="https://download.geofabrik.de/${REGIONE}-latest.osm.pbf"
+          curl -fsSL --retry 3 -o originale.osm.pbf "$url"
+          curl -fsSL --retry 3 -o originale.osm.pbf.md5 "${url}.md5"
+          echo "$(cut -d' ' -f1 originale.osm.pbf.md5)  originale.osm.pbf" | md5sum -c -
+          osmium fileinfo -e -g header.option.osmosis_replication_timestamp originale.osm.pbf || true
+          ls -lh originale.osm.pbf
+
+      - name: Filtra con osmium
+        run: |
+          osmium tags-filter originale.osm.pbf r/route=hiking -o sentieri.osm.pbf
+          osmium tags-filter originale.osm.pbf \
+            nw/tourism=alpine_hut,wilderness_hut n/amenity=shelter \
+            nw/natural=peak,saddle nw/place=village,hamlet,town,locality,isolated_dwelling \
+            -o punti.osm.pbf
+          ls -lh *.osm.pbf
+
+      - name: Carica in PostGIS e misura
+        run: |
+          uv run scripts/misura_estratto.py \
+            --originale originale.osm.pbf \
+            --sentieri sentieri.osm.pbf \
+            --punti punti.osm.pbf \
+            --regione "$REGIONE" \
+            --tolleranza-m "$TOLLERANZA_M" \
+            --json misura.json \
+            --markdown misura.md
+
+      - name: Pubblica report ed estratti filtrati
+        uses: actions/upload-artifact@v4
+        with:
+          name: misura-estratto
+          retention-days: 7
+          path: |
+            misura.json
+            misura.md
+            sentieri.osm.pbf
+            punti.osm.pbf
