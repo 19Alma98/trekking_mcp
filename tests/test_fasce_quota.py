@@ -103,7 +103,7 @@ def test_collegata_precede_orfana_anche_se_piu_lontana():
     orfana = _cima("OrfanaAlta", lat=45.58, lon=8.05, quota=2400)
     sentieri = [_sentiero("D24", lat=45.621, lon=7.941, quota_max=2400)]
 
-    fasce, flat, _ = seleziona_cime_per_fasce(
+    fasce, _, _ = seleziona_cime_per_fasce(
         [collegata, orfana],
         lat=centro_lat,
         lon=centro_lon,
