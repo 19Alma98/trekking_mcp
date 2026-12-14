@@ -35,6 +35,10 @@ class OverpassElement(TypedDict, total=False):
     lon: float
     members: list[OverpassMember]
     profilo_aggregato: ProfiloAggregato
+    # Solo da `osm_sentieri_attorno` (Supabase): distanza minima del tracciato
+    # dal punto di ricerca e, se chiesto, dal punto di partenza. In metri.
+    distanza_m: float
+    distanza_partenza_m: float
 
 
 class OverpassResponse(TypedDict, total=False):

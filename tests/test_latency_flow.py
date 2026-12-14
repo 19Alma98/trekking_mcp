@@ -16,17 +16,23 @@ def _sentiero(osm_id: int, ref: str | None, lat: float, lon: float) -> Sentiero:
     )
 
 
-def test_ordina_sentieri_per_distanza_tiene_i_piu_vicini():
-    lontani_prima_per_ref = [
+def test_ordina_sentieri_a_parita_di_importanza_tiene_i_piu_vicini():
+    lontani_prima = [
         _sentiero(1, "Z99", 46.0, 8.5),  # lontano
         _sentiero(2, "A01", 45.58, 8.06),  # vicino
-        _sentiero(3, None, 45.575, 8.055),  # vicinissimo, senza ref
+        _sentiero(3, "B02", 45.575, 8.055),  # vicinissimo
     ]
-    esito = tool_sentieri.ordina_sentieri_per_distanza(lontani_prima_per_ref, lat=45.57, lon=8.05, limite=2)
+    esito = tool_sentieri.ordina_sentieri(lontani_prima, lat=45.57, lon=8.05, limite=2)
     assert [s.osm_relation_id for s in esito] == [3, 2]
     assert esito[0].distanza_km is not None
     assert esito[0].distanza_km <= esito[1].distanza_km
     assert esito[0].distanza_km == round(esito[0].distanza_km, 1)
+
+
+def test_ordina_sentieri_tiene_la_distanza_dal_tracciato():
+    passa_qui = _sentiero(1, "GTA", 45.70, 8.10).model_copy(update={"distanza_km": 0.0})
+    esito = tool_sentieri.ordina_sentieri([passa_qui], lat=45.57, lon=8.05, limite=5)
+    assert esito[0].distanza_km == 0.0, "la distanza dal tracciato non va sovrascritta col centroide"
 
 
 async def test_leggi_geometria_fa_una_sola_query(httpx2_mock: respx.Router, risorse):
@@ -131,8 +137,20 @@ async def test_esegui_sentieri_verso_localita(httpx2_mock: respx.Router, monkeyp
                 {
                     "type": "relation",
                     "id": 100,
-                    "tags": {"ref": "C19", "name": "verso Mucrone"},
+                    "tags": {"ref": "C19", "name": "verso Mucrone", "network": "lwn"},
                     "center": {"lat": 45.60, "lon": 7.96},
+                },
+                {
+                    "type": "relation",
+                    "id": 101,
+                    "tags": {"ref": "GTA", "name": "GTA: Oropa - Rifugio Coda", "network": "nwn"},
+                    "center": {"lat": 45.62, "lon": 7.93},
+                },
+                {
+                    "type": "relation",
+                    "id": 102,
+                    "tags": {"ref": "D99", "network": "lwn"},
+                    "center": {"lat": 45.61, "lon": 7.95},
                 },
                 {
                     "type": "node",
@@ -160,9 +178,9 @@ async def test_esegui_sentieri_verso_localita(httpx2_mock: respx.Router, monkeyp
         includi_ricoveri=True,
     )
     assert out.localita.nome == "Monte Mucrone"
-    assert len(out.sentieri) == 1
-    assert out.sentieri[0].ref == "C19"
-    assert out.sentieri[0].distanza_km is not None
+    assert [s.ref for s in out.sentieri] == ["GTA", "C19", "D99"], "itinerario nazionale prima dei raccordi"
+    assert all(s.distanza_km is not None for s in out.sentieri)
+    assert all(s.distanza_partenza_km is not None for s in out.sentieri)
     assert len(out.ricoveri) == 1
     assert rotta_overpass.call_count == 1, "sentieri e ricoveri in un solo round-trip"
 
@@ -179,7 +197,7 @@ async def test_esegui_sentieri_verso_overpass_giu_restituisce_localita(monkeypat
         raise FonteNonDisponibile("overpass", "HTTP 504")
 
     monkeypatch.setattr("trekking_mcp.tools.sentieri.nominatim.cerca", _geo)
-    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri", _boom)
+    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri_attorno", _boom)
 
     out = await esegui_sentieri_verso_localita(risorse, nome="Monte Rosso")
     assert out.localita.nome == "Monte Rosso"

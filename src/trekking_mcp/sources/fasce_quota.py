@@ -10,6 +10,7 @@ from trekking_mcp.models import (
     Sentiero,
 )
 from trekking_mcp.sources.cime import seleziona_cime
+from trekking_mcp.sources.rilevanza import chiave_rilevanza
 
 _RAGGIO_ASSEGNAZIONE_SENTIERO_KM = 5.0
 
@@ -124,9 +125,16 @@ def seleziona_cime_per_fasce(
     return fasce, flat, quotate
 
 
-def _chiave_sentiero(s: Sentiero) -> tuple[bool, float, bool, str]:
-    senza = s.distanza_km is None
-    return (senza, s.distanza_km if s.distanza_km is not None else 0.0, s.ref is None, s.ref or "")
+def con_distanza(sentieri: list[Sentiero], *, lat: float, lon: float) -> list[Sentiero]:
+    """Tiene la distanza dal tracciato se la fonte l'ha data, altrimenti usa il centroide."""
+    out: list[Sentiero] = []
+    for s in sentieri:
+        if s.distanza_km is not None or s.centro is None:
+            out.append(s)
+        else:
+            d = round(distanza_km(lat, lon, s.centro.lat, s.centro.lon), 1)
+            out.append(s.model_copy(update={"distanza_km": d}))
+    return out
 
 
 def _assegna_fascia_sentiero(s: Sentiero, cime: list[Localita]) -> FasciaQuota | None:
@@ -158,14 +166,12 @@ def seleziona_sentieri_per_fasce(
     lon: float,
     limite: int,
 ) -> tuple[list[FasciaEsplorazione], list[Sentiero]]:
-    """Assegna sentieri alle fasce (quota_massima o cima vicina); orphan solo nel flat."""
-    arricchiti: list[Sentiero] = []
-    for s in candidati:
-        if s.centro is None:
-            arricchiti.append(s.model_copy(update={"distanza_km": None}))
-            continue
-        d = round(distanza_km(lat, lon, s.centro.lat, s.centro.lon), 1)
-        arricchiti.append(s.model_copy(update={"distanza_km": d}))
+    """Assegna sentieri alle fasce (quota_massima o cima vicina); orphan solo nel flat.
+
+    In ogni fascia i sentieri sono ordinati per rilevanza (rete, numerazione,
+    distanza), non solo per vicinanza: vedi `sources/rilevanza.py`.
+    """
+    arricchiti = con_distanza(candidati, lat=lat, lon=lon)
 
     buckets: dict[FasciaQuota, list[Sentiero]] = {f: [] for f, _, _ in SOGLIE_FASCE_QUOTA_M}
     orfani: list[Sentiero] = []
@@ -180,11 +186,11 @@ def seleziona_sentieri_per_fasce(
     fasce = _fasce_vuote()
     flat: list[Sentiero] = []
     for fascia_out in fasce:
-        scelti = sorted(buckets[fascia_out.id], key=_chiave_sentiero)[:per_fascia]
+        scelti = sorted(buckets[fascia_out.id], key=chiave_rilevanza)[:per_fascia]
         fascia_out.sentieri = scelti
         flat.extend(scelti)
 
-    orfani_ord = sorted(orfani, key=_chiave_sentiero)
+    orfani_ord = sorted(orfani, key=chiave_rilevanza)
     for s in orfani_ord:
         if len(flat) >= limite:
             break

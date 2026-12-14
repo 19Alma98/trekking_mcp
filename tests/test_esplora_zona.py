@@ -57,7 +57,7 @@ async def test_esplora_con_coordinate_aggrega_cime_sentieri(monkeypatch, risorse
         return []
 
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _luoghi)
-    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _sentieri)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri_attorno", _sentieri)
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_ricoveri", _ricoveri)
 
     out = await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, raggio_km=40, limite_cime=5)
@@ -97,7 +97,7 @@ async def test_esplora_includi_ricoveri_false_non_chiama_cerca_ricoveri(monkeypa
         raise AssertionError("cerca_ricoveri non doveva essere chiamato")
 
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _luoghi)
-    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _sentieri)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri_attorno", _sentieri)
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_ricoveri", _ricoveri)
 
     out = await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, includi_ricoveri=False)
@@ -119,7 +119,7 @@ async def test_esplora_gamba_cime_usa_osm_cime_nel_riquadro(monkeypatch, risorse
         return []
 
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _rpc)
-    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _sentieri)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri_attorno", _sentieri)
 
     await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, includi_ricoveri=False)
     assert chiamate, "attesa almeno una chiamata RPC/overpass per le cime"
@@ -154,7 +154,7 @@ async def test_esplora_gamba_cime_giu_avviso_sentieri_ok(monkeypatch, risorse):
         ]
 
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _boom)
-    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _sentieri)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri_attorno", _sentieri)
 
     out = await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, includi_ricoveri=False)
     assert out.cime == []
@@ -172,7 +172,7 @@ async def test_esplora_gamba_sentieri_giu_avviso(monkeypatch, risorse):
         raise FonteNonDisponibile("overpass", "HTTP 504")
 
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _luoghi)
-    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _boom)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri_attorno", _boom)
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_ricoveri", _boom)
 
     out = await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, includi_ricoveri=True)
@@ -207,7 +207,7 @@ async def test_esplora_raggio_stretto_esclude_cime_lontane(monkeypatch, risorse)
         return []
 
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _luoghi)
-    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _sentieri)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri_attorno", _sentieri)
 
     out = await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, raggio_km=8, includi_ricoveri=False)
     nomi = {c.nome for c in out.cime}
@@ -285,7 +285,7 @@ async def test_esplora_preferisce_mucrone_collegato_entro_20km(monkeypatch, riso
         ]
 
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _luoghi)
-    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _sentieri)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri_attorno", _sentieri)
 
     out = await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, raggio_km=20, limite_cime=10, includi_ricoveri=False)
     assert out.raggio_km_usato == 20
@@ -320,7 +320,7 @@ async def test_esplora_cime_bilanciate_in_lista_piatta(monkeypatch, risorse):
         return []
 
     monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _luoghi)
-    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _sentieri)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri_attorno", _sentieri)
 
     out = await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, raggio_km=40, limite_cime=10, includi_ricoveri=False)
     quote = {c.nome: c.quota_m for c in out.cime}

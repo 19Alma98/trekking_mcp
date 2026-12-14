@@ -8,15 +8,23 @@ from mcp.server.mcpserver.context import Context
 from pydantic import Field
 
 from trekking_mcp.errors import FonteNonDisponibile, NonTrovato, ParametriNonValidi, esigi_coppia_coord
-from trekking_mcp.geo import distanza_km, riquadro_intorno
-from trekking_mcp.models import DifficoltaCAI, Ricovero, SentieriVersoLocalita, Sentiero
+from trekking_mcp.geo import distanza_km
+from trekking_mcp.models import Coord, DifficoltaCAI, Ricovero, SentieriVersoLocalita, Sentiero
 from trekking_mcp.risorse import Risorse
 from trekking_mcp.sources import nominatim, overpass
+from trekking_mcp.sources.fasce_quota import con_distanza
+from trekking_mcp.sources.rilevanza import ordina_per_rilevanza
 from trekking_mcp.tools.geocode_risolvi import risolvi_localita
 from trekking_mcp.tools.registrazione import extended_tool
 from trekking_mcp.toponimi import testo_da_toponimo
 
 log = logging.getLogger(__name__)
+
+
+RAGGIO_PASSAGGIO_M_DEFAULT = 500
+# Sotto questo numero di sentieri che passano dalla meta si allarga a `raggio_km`
+# (meta geocodificata al centro di un paese, toponimo areale, mappatura rada).
+MINIMO_SENTIERI_PASSANTI = 3
 
 
 async def esegui_sentieri_verso_localita(
@@ -28,9 +36,15 @@ async def esegui_sentieri_verso_localita(
     vicino_a_lon: float | None = None,
     raggio_km: float = 5,
     raggio_geocode_km: float = 30,
+    raggio_passaggio_m: int = RAGGIO_PASSAGGIO_M_DEFAULT,
     limite: int = 15,
     includi_ricoveri: bool = True,
 ) -> SentieriVersoLocalita:
+    """Sentieri che PASSANO dalla localita', ordinati per rilevanza.
+
+    Il toponimo non filtra piu': un sentiero che sale al Mucrone puo' chiamarsi
+    "GTA: Oropa - Rifugio Coda". Il nome conta solo come bonus nell'ordinamento.
+    """
     esigi_coppia_coord(vicino_a_lat, vicino_a_lon, nome_lat="vicino_a_lat", nome_lon="vicino_a_lon")
     if vicino_a_lat is not None and vicino_a_lon is not None:
         if ctx is None:
@@ -49,25 +63,33 @@ async def esegui_sentieri_verso_localita(
     if not candidati:
         raise NonTrovato("localita'", nome)
     localita = candidati[0]
-    testo = testo_da_toponimo(nome)
-    sud, ovest, nord, est = riquadro_intorno(localita.coord.lat, localita.coord.lon, raggio_km)
-    avvisi: list[str] = []
+    lat, lon = localita.coord.lat, localita.coord.lon
+    partenza = (
+        Coord(lat=vicino_a_lat, lon=vicino_a_lon) if vicino_a_lat is not None and vicino_a_lon is not None else None
+    )
+    raggio_largo_m = int(raggio_km * 1000)
+    raggio_stretto_m = min(raggio_passaggio_m, raggio_largo_m)
     ricoveri: list[Ricovero] = []
     try:
         if includi_ricoveri:
-            grezzi, ricoveri = await overpass.cerca_sentieri_e_ricoveri(
+            grezzi, ricoveri = await overpass.cerca_sentieri_attorno_e_ricoveri(
                 risorse,
-                sud=sud,
-                ovest=ovest,
-                nord=nord,
-                est=est,
-                lat=localita.coord.lat,
-                lon=localita.coord.lon,
-                raggio_m=int(raggio_km * 1000),
-                testo=testo,
+                lat=lat,
+                lon=lon,
+                raggio_sentieri_m=raggio_stretto_m,
+                raggio_ricoveri_m=raggio_largo_m,
+                partenza=partenza,
             )
         else:
-            grezzi = await overpass.cerca_sentieri(risorse, sud=sud, ovest=ovest, nord=nord, est=est, testo=testo)
+            grezzi = await overpass.cerca_sentieri_attorno(
+                risorse, lat=lat, lon=lon, raggio_m=raggio_stretto_m, partenza=partenza
+            )
+        if len(grezzi) < MINIMO_SENTIERI_PASSANTI and raggio_largo_m > raggio_stretto_m:
+            larghi = await overpass.cerca_sentieri_attorno(
+                risorse, lat=lat, lon=lon, raggio_m=raggio_largo_m, partenza=partenza
+            )
+            gia = {s.osm_relation_id for s in grezzi}
+            grezzi = grezzi + [s for s in larghi if s.osm_relation_id not in gia]
     except FonteNonDisponibile as exc:
         return SentieriVersoLocalita(
             localita=localita,
@@ -75,26 +97,40 @@ async def esegui_sentieri_verso_localita(
             ricoveri=[],
             avvisi=[exc.messaggio_utente()],
         )
-    sentieri = ordina_sentieri_per_distanza(grezzi, lat=localita.coord.lat, lon=localita.coord.lon, limite=limite)
-    return SentieriVersoLocalita(localita=localita, sentieri=sentieri, ricoveri=ricoveri, avvisi=avvisi)
+    sentieri = ordina_sentieri(
+        grezzi, lat=lat, lon=lon, limite=limite, testo=testo_da_toponimo(nome), partenza=partenza
+    )
+    return SentieriVersoLocalita(localita=localita, sentieri=sentieri, ricoveri=ricoveri, avvisi=[])
 
 
-def ordina_sentieri_per_distanza(risultati: list[Sentiero], *, lat: float, lon: float, limite: int) -> list[Sentiero]:
-    """Assegna distanza_km e tiene i sentieri piu' vicini al punto query."""
-    arricchiti: list[Sentiero] = []
-    for s in risultati:
-        if s.centro is None:
-            arricchiti.append(s.model_copy(update={"distanza_km": None}))
-            continue
-        d = round(distanza_km(lat, lon, s.centro.lat, s.centro.lon), 1)
-        arricchiti.append(s.model_copy(update={"distanza_km": d}))
+def ordina_sentieri(
+    risultati: list[Sentiero],
+    *,
+    lat: float,
+    lon: float,
+    limite: int,
+    testo: str | None = None,
+    partenza: Coord | None = None,
+) -> list[Sentiero]:
+    """Completa le distanze mancanti (dal centroide) e ordina per rilevanza.
 
-    def chiave(s: Sentiero) -> tuple[bool, float, bool, str]:
-        senza_centro = s.distanza_km is None
-        return (senza_centro, s.distanza_km if s.distanza_km is not None else 0.0, s.ref is None, s.ref or "")
-
-    arricchiti.sort(key=chiave)
-    return arricchiti[:limite]
+    Le distanze dal tracciato, se la fonte le ha date (Supabase), restano quelle.
+    """
+    arricchiti = con_distanza(risultati, lat=lat, lon=lon)
+    if partenza is not None:
+        arricchiti = [
+            s.model_copy(
+                update={
+                    "distanza_partenza_km": round(
+                        distanza_km(partenza.lat, partenza.lon, s.centro.lat, s.centro.lon), 1
+                    )
+                }
+            )
+            if s.distanza_partenza_km is None and s.centro is not None
+            else s
+            for s in arricchiti
+        ]
+    return ordina_per_rilevanza(arricchiti, testo=testo)[:limite]
 
 
 def registra(mcp: MCPServer, risorse: Risorse) -> None:
@@ -103,9 +139,12 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
         name="cerca_sentieri",
         title="Cerca sentieri escursionistici",
         description=(
-            "Cerca sentieri escursionistici numerati in una zona, per riquadro geografico "
-            "o attorno a un punto. Default raggio 5 km (alzabile fino a 50). "
-            "Usa `testo` per filtrare name/from/to/description (es. 'Mucrone'). "
+            "Cerca sentieri escursionistici il cui tracciato passa entro un raggio da un punto. "
+            "Default raggio 5 km (alzabile fino a 50). Risultati ordinati per rilevanza "
+            "(itinerari nazionali/regionali e numerati prima, poi vicinanza): `distanza_km` "
+            "e' la distanza minima del tracciato dal punto. "
+            "`testo` filtra name/from/to/description: e' restrittivo (molti sentieri non "
+            "nominano la meta), per una destinazione usa sentieri_verso_localita. "
             "Il numero del sentiero va in `ref` (es. '103'). "
             "Fonte: relation OSM route=hiking. "
             "`lunghezza_km`, dislivello e quote possono essere precomputati da cache Supabase; "
@@ -139,11 +178,10 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
         ] = None,
         limite: Annotated[int, Field(description="Numero massimo di risultati", ge=1, le=100)] = 25,
     ) -> list[Sentiero]:
-        sud, ovest, nord, est = riquadro_intorno(lat, lon, raggio_km)
-        log.info("Overpass: riquadro %skm attorno a %.4f,%.4f", raggio_km, lat, lon)
+        log.info("sentieri entro %skm da %.4f,%.4f", raggio_km, lat, lon)
 
-        risultati = await overpass.cerca_sentieri(
-            risorse, sud=sud, ovest=ovest, nord=nord, est=est, ref=ref, operatore=operatore, testo=testo
+        risultati = await overpass.cerca_sentieri_attorno(
+            risorse, lat=lat, lon=lon, raggio_m=int(raggio_km * 1000), ref=ref, operatore=operatore, testo=testo
         )
 
         if difficolta_max is not None:
@@ -157,7 +195,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
                     or (s.difficolta_cai in ordine and ordine.index(s.difficolta_cai) <= soglia)
                 ]
 
-        return ordina_sentieri_per_distanza(risultati, lat=lat, lon=lon, limite=limite)
+        return ordina_sentieri(risultati, lat=lat, lon=lon, limite=limite, testo=testo)
 
     @extended_tool(
         mcp,
@@ -206,7 +244,12 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Punto di ingresso quando l'utente chiede come arrivare a un luogo per nome: "
             "geocoding + ricerca sentieri (e rifugi) in una sola chiamata. "
             "Con vicino_a_lat/lon usa raggio_geocode_km (default 30) per il geocoding; "
-            "raggio_km (default 5) vale solo per sentieri e ricoveri. "
+            "Restituisce i sentieri il cui tracciato PASSA dalla localita' (entro "
+            "raggio_passaggio_m, default 500 m), anche se non la nominano, ordinati per "
+            "rilevanza (GTA/Sentiero Italia e altri itinerari nazionali o regionali prima dei "
+            "raccordi locali); con vicino_a_* preferisce quelli che passano anche dalla "
+            "partenza (`distanza_partenza_km`). raggio_km (default 5) vale per i ricoveri "
+            "e come allargamento se pochi sentieri passano dalla localita'. "
             "Preferisci questo a una catena di cerca_localita + cerca_sentieri. "
             "`lunghezza_km`, dislivello e quote possono essere precomputati da cache; "
             'per filtri tipo ">= 700 m di salita" preferisci `dislivello_salita_m`. '
@@ -226,7 +269,25 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
         vicino_a_lon: Annotated[
             float | None, Field(description="Lon di contesto (es. partenza)", ge=-180, le=180)
         ] = None,
-        raggio_km: Annotated[float, Field(description="Raggio ricerca sentieri/ricoveri", gt=0, le=50)] = 5,
+        raggio_km: Annotated[
+            float,
+            Field(
+                description=(
+                    "Raggio per i ricoveri e, se pochi sentieri passano dalla localita', "
+                    "raggio allargato per i sentieri"
+                ),
+                gt=0,
+                le=50,
+            ),
+        ] = 5,
+        raggio_passaggio_m: Annotated[
+            int,
+            Field(
+                description="Il tracciato deve passare entro questi metri dalla localita' (default 500)",
+                ge=50,
+                le=5000,
+            ),
+        ] = RAGGIO_PASSAGGIO_M_DEFAULT,
         raggio_geocode_km: Annotated[
             float,
             Field(
@@ -246,6 +307,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             vicino_a_lon=vicino_a_lon,
             raggio_km=raggio_km,
             raggio_geocode_km=raggio_geocode_km,
+            raggio_passaggio_m=raggio_passaggio_m,
             limite=limite,
             includi_ricoveri=includi_ricoveri,
         )
