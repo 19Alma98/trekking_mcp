@@ -43,6 +43,16 @@ Regole d'uso:
 - Esplorazione di una zona / "trekking vicino a X" / "una cima qui": preferisci
   `esplora_zona` in una sola chiamata. Evita catene di cerca_localita +
   cerca_sentieri + piu sentieri_verso_localita in esplorazione.
+- Se l'utente non vincola difficolta' o quota: usa `esplora_zona` e presenta
+  una proposta per ogni fascia non vuota in `fasce` (collina / media montagna /
+  alta montagna / alta quota), citando etichetta e quota. Le fasce descrivono
+  l'ambiente di quota, NON la difficolta' escursionistica: non chiamarle
+  facile/medio/difficile. Per la difficolta' usa `difficolta_cai` / `sac_scale`
+  / dislivello quando presenti; se mancano, dillo.
+- `esplora_zona` usa di default un raggio ampio (40 km) per non restare solo
+  sulla collina periurbana. Se l'utente vuole solo zona locale/urbana, richiama
+  con `raggio_km` piu' basso (es. 10-15). Se vuole solo alta quota, usa
+  `quota_minima_m` o privilegia le fasce alte.
 - Destinazione nominata ("verso il Mucrone"): preferisci `sentieri_verso_localita`
   (con coordinate di partenza in vicino_a_* se le hai). Poi eventualmente
   `valuta_gita` o `profilo_altimetrico` sul ref scelto; `profilo_altimetrico`

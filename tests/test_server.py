@@ -116,6 +116,14 @@ async def test_le_istruzioni_preferiscono_esplora_zona(mcp):
     assert "esplora_zona" in (mcp.instructions or "")
 
 
+async def test_le_istruzioni_spiegano_fasce_quota_esplora(mcp):
+    testo = (mcp.instructions or "").casefold()
+    assert "fasce" in testo
+    assert "collina" in testo or "media montagna" in testo
+    assert "raggio" in testo
+    assert "facile" in testo  # avviso a non confondere fasce con facilità
+
+
 async def test_le_istruzioni_spiegano_supabase_e_parallelismo(mcp):
     testo = (mcp.instructions or "").casefold()
     assert "supabase" in testo

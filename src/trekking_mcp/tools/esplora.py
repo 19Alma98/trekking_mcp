@@ -11,10 +11,15 @@ from trekking_mcp.geo import riquadro_intorno
 from trekking_mcp.models import Coord, EsploraZona, Localita, Ricovero, Sentiero
 from trekking_mcp.risorse import Risorse
 from trekking_mcp.sources import nominatim, overpass
-from trekking_mcp.sources.cime import seleziona_cime
+from trekking_mcp.sources.fasce_quota import (
+    seleziona_cime_per_fasce,
+    seleziona_sentieri_per_fasce,
+    unisci_fasce_cime_sentieri,
+)
 from trekking_mcp.sources.luoghi_simili import localita_da_elemento, query_luoghi_bbox
 from trekking_mcp.tools.registrazione import extended_tool
-from trekking_mcp.tools.sentieri import ordina_sentieri_per_distanza
+
+RAGGIO_KM_DEFAULT = 40.0
 
 
 async def esegui_esplora_zona(
@@ -23,7 +28,7 @@ async def esegui_esplora_zona(
     lat: float | None = None,
     lon: float | None = None,
     nome: str | None = None,
-    raggio_km: float = 15,
+    raggio_km: float = RAGGIO_KM_DEFAULT,
     limite_cime: int = 10,
     limite_sentieri: int = 20,
     includi_ricoveri: bool = True,
@@ -66,29 +71,19 @@ async def esegui_esplora_zona(
             )
         except FonteNonDisponibile as exc:
             return [], exc.messaggio_utente()
-        grezzi = []
+        grezzi: list[Localita] = []
         for el in dati.get("elements", []):
             loc = localita_da_elemento(el)
             if loc is not None:
                 grezzi.append(loc)
-        return (
-            seleziona_cime(
-                grezzi,
-                lat=clat,
-                lon=clon,
-                raggio_km=raggio_km,
-                limite=limite_cime,
-                quota_minima_m=quota_minima_m,
-            ),
-            None,
-        )
+        return grezzi, None
 
     async def gamba_sentieri() -> tuple[list[Sentiero], str | None]:
         try:
             grezzi = await overpass.cerca_sentieri(risorse, sud=sud, ovest=ovest, nord=nord, est=est)
         except FonteNonDisponibile as exc:
             return [], exc.messaggio_utente()
-        return ordina_sentieri_per_distanza(grezzi, lat=clat, lon=clon, limite=limite_sentieri), None
+        return grezzi, None
 
     async def gamba_ricoveri() -> tuple[list[Ricovero], str | None]:
         if not includi_ricoveri:
@@ -98,9 +93,37 @@ async def esegui_esplora_zona(
         except FonteNonDisponibile as exc:
             return [], exc.messaggio_utente()
 
-    (cime, a1), (sentieri, a2), (ricoveri, a3) = await asyncio.gather(gamba_cime(), gamba_sentieri(), gamba_ricoveri())
+    (grezzi_cime, a1), (grezzi_sentieri, a2), (ricoveri, a3) = await asyncio.gather(
+        gamba_cime(), gamba_sentieri(), gamba_ricoveri()
+    )
     avvisi = [a for a in (a1, a2, a3) if a]
-    return EsploraZona(centro=centro, cime=cime, sentieri=sentieri, ricoveri=ricoveri, avvisi=avvisi)
+
+    fasce_cime, cime, quotate = seleziona_cime_per_fasce(
+        grezzi_cime,
+        lat=clat,
+        lon=clon,
+        raggio_km=raggio_km,
+        limite=limite_cime,
+        quota_minima_m=quota_minima_m,
+    )
+    fasce_sentieri, sentieri = seleziona_sentieri_per_fasce(
+        grezzi_sentieri,
+        cime=quotate,
+        lat=clat,
+        lon=clon,
+        limite=limite_sentieri,
+    )
+    fasce = unisci_fasce_cime_sentieri(fasce_cime, fasce_sentieri)
+
+    return EsploraZona(
+        centro=centro,
+        raggio_km_usato=raggio_km,
+        cime=cime,
+        sentieri=sentieri,
+        ricoveri=ricoveri,
+        fasce=fasce,
+        avvisi=avvisi,
+    )
 
 
 def registra(mcp: MCPServer, risorse: Risorse) -> None:
@@ -112,12 +135,16 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Punto di ingresso per esplorare una zona (cime, sentieri, rifugi) intorno a "
             "coordinate o a un toponimo, in una sola chiamata. Preferisci questo a catene di "
             "cerca_localita + cerca_sentieri + sentieri_verso_localita quando l'utente chiede "
-            "un trekking vicino a un posto o una cima generica nella zona. Non calcola il profilo "
-            "a runtime ne' il meteo: espone aggregati gia' in cache (lunghezza, dislivello, quote) "
-            'quando disponibili; per filtri tipo ">= 700 m di salita" preferisci '
-            "`dislivello_salita_m`. Dopo aver scelto un ref usa profilo_altimetrico (cache-first) o "
-            "valuta_gita. `lunghezza_km` e dislivello null restano possibili (cache incompleta o "
-            "solo Overpass); non interpretarli come corto o piano. `difficolta_cai=sconosciuta` "
+            "un trekking vicino a un posto o una cima generica nella zona. "
+            "Restituisce anche `fasce` per ambiente di quota (collina / media montagna / "
+            "alta montagna / alta quota): non e' difficolta' CAI/SAC. "
+            "Default `raggio_km` 40 (max 50); per restare su citta'/collina passa un raggio "
+            "piu' basso (es. 10-15). Non calcola il profilo a runtime ne' il meteo: espone "
+            "aggregati gia' in cache (lunghezza, dislivello, quote) quando disponibili; "
+            'per filtri tipo ">= 700 m di salita" preferisci `dislivello_salita_m`. '
+            "Dopo aver scelto un ref usa profilo_altimetrico (cache-first) o valuta_gita. "
+            "`lunghezza_km` e dislivello null restano possibili (cache incompleta o solo "
+            "Overpass); non interpretarli come corto o piano. `difficolta_cai=sconosciuta` "
             "indica tag assente, non facilita'."
         ),
     )
@@ -136,8 +163,15 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
         ] = None,
         raggio_km: Annotated[
             float,
-            Field(description="Raggio di ricerca in km", gt=0, le=50),
-        ] = 15,
+            Field(
+                description=(
+                    "Raggio massimo di ricerca in km (default 40, max 50). "
+                    "Per restringere a zona urbana/collinare passa un valore piu' basso (es. 10-15)."
+                ),
+                gt=0,
+                le=50,
+            ),
+        ] = RAGGIO_KM_DEFAULT,
         limite_cime: Annotated[
             int,
             Field(description="Numero massimo di cime nel risultato", ge=1, le=50),

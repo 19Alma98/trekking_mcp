@@ -260,13 +260,68 @@ class SentieriVersoLocalita(BaseModel):
     avvisi: list[str] = Field(default_factory=list)
 
 
+class FasciaQuota(StrEnum):
+    """Ambiente di quota per l'esplorazione (non e' difficolta' CAI/SAC)."""
+
+    COLLINA = "collina"  # < 1000 m
+    MEDIA_MONTAGNA = "media_montagna"  # 1000-1999 m
+    ALTA_MONTAGNA = "alta_montagna"  # 2000-2999 m
+    ALTA_QUOTA = "alta_quota"  # >= 3000 m
+
+
+SOGLIE_FASCE_QUOTA_M: tuple[tuple[FasciaQuota, int, int | None], ...] = (
+    (FasciaQuota.COLLINA, 0, 1000),
+    (FasciaQuota.MEDIA_MONTAGNA, 1000, 2000),
+    (FasciaQuota.ALTA_MONTAGNA, 2000, 3000),
+    (FasciaQuota.ALTA_QUOTA, 3000, None),
+)
+
+ETICHETTE_FASCIA_QUOTA: dict[FasciaQuota, str] = {
+    FasciaQuota.COLLINA: "Collina (< 1000 m)",
+    FasciaQuota.MEDIA_MONTAGNA: "Media montagna (1000-1999 m)",
+    FasciaQuota.ALTA_MONTAGNA: "Alta montagna (2000-2999 m)",
+    FasciaQuota.ALTA_QUOTA: "Alta quota (>= 3000 m)",
+}
+
+
+class FasciaEsplorazione(BaseModel):
+    """Sottoinsieme di cime/sentieri in una fascia di quota (ambiente, non difficolta')."""
+
+    id: FasciaQuota
+    etichetta: str
+    quota_da_m: int = Field(description="Limite inferiore inclusivo della fascia (m)")
+    quota_a_m: int | None = Field(
+        default=None,
+        description="Limite superiore esclusivo (m); null = senza tetto (alta quota)",
+    )
+    cime: list[Localita] = Field(default_factory=list)
+    sentieri: list[Sentiero] = Field(default_factory=list)
+
+
 class EsploraZona(BaseModel):
     """Risposta del tool composito: cime + sentieri (+ ricoveri) intorno a un punto."""
 
     centro: Localita
-    cime: list[Localita] = Field(default_factory=list)
-    sentieri: list[Sentiero] = Field(default_factory=list)
+    raggio_km_usato: float = Field(
+        description="Raggio di ricerca effettivamente applicato (tetto duro della query)",
+    )
+    cime: list[Localita] = Field(
+        default_factory=list,
+        description="Unione campionata delle fasce (retrocompatibile se si ignorano `fasce`)",
+    )
+    sentieri: list[Sentiero] = Field(
+        default_factory=list,
+        description="Unione campionata delle fasce piu' eventuali non assegnabili",
+    )
     ricoveri: list[Ricovero] = Field(default_factory=list)
+    fasce: list[FasciaEsplorazione] = Field(
+        default_factory=list,
+        description=(
+            "Cime e sentieri ripartiti per ambiente di quota "
+            "(collina / media / alta montagna / alta quota). "
+            "Non indica difficolta' escursionistica CAI/SAC."
+        ),
+    )
     avvisi: list[str] = Field(default_factory=list)
 
 

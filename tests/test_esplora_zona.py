@@ -1,9 +1,9 @@
 import pytest
 
 from trekking_mcp.errors import FonteNonDisponibile, NonTrovato, ParametriNonValidi
-from trekking_mcp.models import Coord, Sentiero
+from trekking_mcp.models import Coord, FasciaQuota, Sentiero
 from trekking_mcp.server import crea_server
-from trekking_mcp.tools.esplora import esegui_esplora_zona
+from trekking_mcp.tools.esplora import RAGGIO_KM_DEFAULT, esegui_esplora_zona
 
 
 @pytest.fixture
@@ -62,9 +62,15 @@ async def test_esplora_con_coordinate_aggrega_cime_sentieri(monkeypatch, risorse
 
     out = await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, raggio_km=40, limite_cime=5)
     assert out.centro.coord.lat == 45.57
+    assert out.raggio_km_usato == 40
     assert out.cime[0].nome == "Monte Mucrone"
     assert out.sentieri[0].ref == "D24"
     assert out.avvisi == []
+    assert len(out.fasce) == 4
+    by_id = {f.id: f for f in out.fasce}
+    assert by_id[FasciaQuota.ALTA_MONTAGNA].cime[0].nome == "Monte Mucrone"
+    assert by_id[FasciaQuota.ALTA_MONTAGNA].sentieri[0].ref == "D24"
+    assert by_id[FasciaQuota.COLLINA].cime == []
 
 
 @pytest.mark.asyncio
@@ -157,6 +163,41 @@ async def test_esplora_gamba_sentieri_giu_avviso(monkeypatch, risorse):
 
 
 @pytest.mark.asyncio
+async def test_esplora_fasce_con_raggio_stretto_esclude_cime_lontane(monkeypatch, risorse):
+    async def _luoghi(*_a, **_k):
+        return {
+            "elements": [
+                {
+                    "type": "node",
+                    "id": 1,
+                    "lat": 45.59,
+                    "lon": 8.01,
+                    "tags": {"name": "Bric", "natural": "peak", "ele": "828"},
+                },
+                {
+                    "type": "node",
+                    "id": 2,
+                    "lat": 45.62,
+                    "lon": 7.94,
+                    "tags": {"name": "Monte Mucrone", "natural": "peak", "ele": "2335"},
+                },
+            ]
+        }
+
+    async def _sentieri(*_a, **_k):
+        return []
+
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _luoghi)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _sentieri)
+
+    out = await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, raggio_km=8, includi_ricoveri=False)
+    by_id = {f.id: f for f in out.fasce}
+    assert any(c.nome == "Bric" for c in by_id[FasciaQuota.COLLINA].cime)
+    assert by_id[FasciaQuota.ALTA_MONTAGNA].cime == []
+    assert out.raggio_km_usato == 8
+
+
+@pytest.mark.asyncio
 async def test_tool_esplora_zona_e_registrato(mcp):
     nomi = {t.name for t in await mcp.list_tools()}
     assert "esplora_zona" in nomi
@@ -164,3 +205,8 @@ async def test_tool_esplora_zona_e_registrato(mcp):
     assert tool.name == "esplora_zona"
     assert tool.description
     assert "catene" in (tool.description or "").casefold() or "esplor" in (tool.description or "").casefold()
+    assert "fasce" in (tool.description or "").casefold()
+    props = tool.input_schema.get("properties", {})
+    assert props["raggio_km"]["default"] == RAGGIO_KM_DEFAULT
+    desc_raggio = (props["raggio_km"].get("description") or "").casefold()
+    assert "basso" in desc_raggio or "restring" in desc_raggio or "urbana" in desc_raggio
