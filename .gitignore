@@ -19,3 +19,6 @@ htmlcov/
 # Supabase CLI
 supabase/.temp/
 supabase/.branches/
+
+# Local planning/design (not for the repo)
+docs/superpowers/
