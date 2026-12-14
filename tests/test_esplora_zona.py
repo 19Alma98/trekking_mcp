@@ -106,6 +106,28 @@ async def test_esplora_includi_ricoveri_false_non_chiama_cerca_ricoveri(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_esplora_gamba_cime_usa_osm_cime_nel_riquadro(monkeypatch, risorse):
+    chiamate: list[tuple[str, dict]] = []
+
+    async def _rpc(_risorse, funzione, argomenti, ql, **_kw):
+        chiamate.append((funzione, dict(argomenti)))
+        assert "natural" in ql and "peak" in ql
+        assert "saddle" not in ql  # query dedicata cime, non tutti i TIPI_LUOGO
+        return {"elements": []}
+
+    async def _sentieri(*_a, **_k):
+        return []
+
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.da_supabase_o_overpass", _rpc)
+    monkeypatch.setattr("trekking_mcp.tools.esplora.overpass.cerca_sentieri", _sentieri)
+
+    await esegui_esplora_zona(risorse, lat=45.57, lon=8.09, includi_ricoveri=False)
+    assert chiamate, "attesa almeno una chiamata RPC/overpass per le cime"
+    assert chiamate[0][0] == "osm_cime_nel_riquadro"
+    assert set(chiamate[0][1]) >= {"sud", "ovest", "nord", "est", "limite"}
+
+
+@pytest.mark.asyncio
 async def test_esplora_gamba_cime_giu_avviso_sentieri_ok(monkeypatch, risorse):
     async def _boom(*_a, **_k):
         raise FonteNonDisponibile("overpass", "HTTP 504")

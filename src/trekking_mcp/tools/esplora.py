@@ -12,7 +12,7 @@ from trekking_mcp.models import Coord, EsploraZona, Localita, Ricovero, Sentiero
 from trekking_mcp.risorse import Risorse
 from trekking_mcp.sources import nominatim, overpass
 from trekking_mcp.sources.fasce_quota import seleziona_cime_per_fasce, seleziona_sentieri_per_fasce
-from trekking_mcp.sources.luoghi_simili import localita_da_elemento, query_luoghi_bbox
+from trekking_mcp.sources.luoghi_simili import localita_da_elemento, query_cime_bbox
 from trekking_mcp.tools.registrazione import extended_tool
 
 RAGGIO_KM_DEFAULT = 40.0
@@ -55,7 +55,7 @@ async def esegui_esplora_zona(
         try:
             dati = await overpass.da_supabase_o_overpass(
                 risorse,
-                "osm_luoghi_nel_riquadro",
+                "osm_cime_nel_riquadro",
                 {
                     "sud": sud,
                     "ovest": ovest,
@@ -63,7 +63,7 @@ async def esegui_esplora_zona(
                     "est": est,
                     "limite": 500,
                 },
-                query_luoghi_bbox(risorse.config, sud, ovest, nord, est),
+                query_cime_bbox(risorse.config, sud, ovest, nord, est),
             )
         except FonteNonDisponibile as exc:
             return [], exc.messaggio_utente()

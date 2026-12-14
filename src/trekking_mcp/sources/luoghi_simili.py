@@ -35,6 +35,13 @@ def query_luoghi_bbox(config: Config, sud: float, ovest: float, nord: float, est
     return overpass.intestazione(config) + "(" + selettori + ");" + f"out tags center {MAX_ELEMENTI_OVERPASS_SIMILI};"
 
 
+def query_cime_bbox(config: Config, sud: float, ovest: float, nord: float, est: float) -> str:
+    """Solo natural=peak nominati nel riquadro (per esplora_zona)."""
+    riquadro = overpass.bbox(sud, ovest, nord, est)
+    selettori = f'node["natural"="peak"]["name"]({riquadro});way["natural"="peak"]["name"]({riquadro});'
+    return overpass.intestazione(config) + "(" + selettori + ");" + f"out tags center {MAX_ELEMENTI_OVERPASS_SIMILI};"
+
+
 def _tipo_da_tags(tags: dict[str, str]) -> str | None:
     for chiave, valori in TIPI_LUOGO.items():
         valore = tags.get(chiave)
