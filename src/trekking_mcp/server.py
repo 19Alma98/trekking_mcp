@@ -50,7 +50,9 @@ Regole d'uso:
 - Nelle liste (`esplora_zona`, `cerca_sentieri`, `sentieri_verso_localita`) i
   sentieri possono includere `lunghezza_km`, dislivello e quote precomputati
   da cache (o lunghezza da geometria caricata); con solo Overpass o cache
-  incompleta i campi restano null.
+  incompleta i campi restano null. Per confronti di impegno in salita usa
+  `dislivello_salita_m` (indipendente dal verso OSM), non solo
+  `dislivello_positivo_m`.
 - Fonti OSM: se configurato, il server usa un database Supabase e Overpass resta
   solo come fallback. Non trattare Overpass come fonte primaria.
 - Parallelismo: con Supabase tipicamente puoi parallelizzare letture OSM. Se una

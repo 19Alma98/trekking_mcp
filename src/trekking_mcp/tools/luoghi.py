@@ -101,7 +101,9 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
         name="profilo_altimetrico",
         title="Profilo altimetrico di un sentiero",
         description=(
-            "Calcola lunghezza reale e dislivello positivo e negativo di un sentiero. "
+            "Calcola lunghezza reale e dislivello positivo e negativo di un sentiero; "
+            "la risposta espone anche `dislivello_salita_m` e `dislivello_totale_verso_m` "
+            "(indipendenti dal verso). "
             "Preferisce il profilo precomputato in cache Supabase; altrimenti scarica la "
             "geometria e campiona le quote su DEM (piu' lento). Il parametro `passo_m` vale "
             "solo sul percorso DEM live; se la risposta viene dalla cache, i punti e il passo "

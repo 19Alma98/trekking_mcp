@@ -6,10 +6,12 @@ from trekking_mcp.models import (
     Bollettino,
     DifficoltaCAI,
     GradoPericolo,
+    ProfiloAltimetrico,
     Ricovero,
     SacScale,
     Sentiero,
     TipoRicovero,
+    dislivelli_indipendenti_verso,
 )
 from trekking_mcp.sources.overpass import ricovero_da_element, sentiero_da_relation
 
@@ -232,3 +234,97 @@ def test_un_bollettino_senza_gradi_leggibili_non_dichiara_pericolo_debole():
     )
 
     assert senza.grado_massimo is None
+
+
+@pytest.mark.parametrize(
+    ("positivo", "negativo", "salita", "totale"),
+    [
+        (8, 1390, 1390, 1398),
+        (1192, 36, 1192, 1228),
+        (500, 500, 500, 1000),
+        (None, 100, None, None),
+        (100, None, None, None),
+        (None, None, None, None),
+    ],
+)
+def test_dislivelli_indipendenti_verso(positivo, negativo, salita, totale):
+    assert dislivelli_indipendenti_verso(positivo, negativo) == (salita, totale)
+
+
+@pytest.mark.parametrize(
+    ("positivo", "negativo", "salita", "totale"),
+    [
+        (8, 1390, 1390, 1398),
+        (1192, 36, 1192, 1228),
+        (500, 500, 500, 1000),
+    ],
+)
+def test_profilo_dislivelli_indipendenti_verso(positivo, negativo, salita, totale):
+    profilo = ProfiloAltimetrico(
+        lunghezza_km=10.0,
+        dislivello_positivo_m=positivo,
+        dislivello_negativo_m=negativo,
+    )
+    assert profilo.dislivello_salita_m == salita
+    assert profilo.dislivello_totale_verso_m == totale
+    dump = profilo.model_dump()
+    assert dump["dislivello_salita_m"] == salita
+    assert dump["dislivello_totale_verso_m"] == totale
+    assert dump["dislivello_positivo_m"] == positivo
+    assert dump["dislivello_negativo_m"] == negativo
+
+
+def test_profilo_schema_descrive_salita_indipendente_dal_verso():
+    props = ProfiloAltimetrico.model_json_schema()["properties"]
+    assert "dislivello_salita_m" in props
+    assert "verso" in props["dislivello_salita_m"]["description"].lower()
+    assert "dislivello_totale_verso_m" in props
+
+
+def test_sentiero_con_aggregato_espone_dislivelli_indipendenti():
+    s = sentiero_da_relation(
+        {
+            "type": "relation",
+            "id": 9,
+            "tags": {"route": "hiking"},
+            "profilo_aggregato": {
+                "lunghezza_km": 12.4,
+                "dislivello_positivo_m": 850,
+                "dislivello_negativo_m": 820,
+            },
+        }
+    )
+    assert s.dislivello_salita_m == 850
+    assert s.dislivello_totale_verso_m == 1670
+    dump = s.model_dump()
+    assert dump["dislivello_salita_m"] == 850
+    assert dump["dislivello_totale_verso_m"] == 1670
+
+
+def test_sentiero_senza_dislivelli_nuovi_campi_null():
+    s = sentiero_da_relation({"type": "relation", "id": 10, "tags": {"route": "hiking", "distance": "8.5 km"}})
+    assert s.dislivello_salita_m is None
+    assert s.dislivello_totale_verso_m is None
+
+
+def test_sentiero_solo_positivo_nuovi_campi_null():
+    s = Sentiero(
+        osm_relation_id=1,
+        osm_url="https://www.openstreetmap.org/relation/1",
+        dislivello_positivo_m=700,
+        dislivello_negativo_m=None,
+    )
+    assert s.dislivello_salita_m is None
+    assert s.dislivello_totale_verso_m is None
+
+
+def test_sentiero_schema_descrive_salita_indipendente_dal_verso():
+    props = Sentiero.model_json_schema()["properties"]
+    assert "dislivello_salita_m" in props
+    assert "verso" in props["dislivello_salita_m"]["description"].lower()
+
+
+def test_server_istruzioni_citano_dislivello_salita():
+    from trekking_mcp.server import ISTRUZIONI
+
+    assert "dislivello_salita_m" in ISTRUZIONI

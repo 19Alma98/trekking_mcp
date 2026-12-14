@@ -133,14 +133,15 @@ def _segnali(
             )
         )
 
-    if profilo_alt is not None and profilo_alt.dislivello_positivo_m >= 1200:
+    if profilo_alt is not None and profilo_alt.dislivello_salita_m >= 1200:
         segnali.append(
             SegnaleAttenzione(
                 categoria="logistica",
                 severita="info",
                 messaggio=(
-                    f"Dislivello positivo di {profilo_alt.dislivello_positivo_m} m "
-                    f"su {profilo_alt.lunghezza_km} km: uscita impegnativa sul piano fisico."
+                    f"Dislivello di salita di {profilo_alt.dislivello_salita_m} m "
+                    f"(indipendente dal verso OSM) su {profilo_alt.lunghezza_km} km: "
+                    f"uscita impegnativa sul piano fisico."
                 ),
             )
         )

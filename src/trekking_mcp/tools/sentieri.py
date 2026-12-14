@@ -109,6 +109,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Il numero del sentiero va in `ref` (es. '103'). "
             "Fonte: relation OSM route=hiking. "
             "`lunghezza_km`, dislivello e quote possono essere precomputati da cache Supabase; "
+            'per filtri tipo ">= 700 m di salita" preferisci `dislivello_salita_m`. '
             "`null` resta possibile (cache incompleta o solo Overpass). "
             "`difficolta_cai=sconosciuta` e `lunghezza_km` null non significano facile o corto. "
             "In esplorazione di una zona preferisci esplora_zona; per una destinazione "
@@ -167,6 +168,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "Necessario solo se non hai gia' i campi da cerca_sentieri: non richiama "
             "dati diversi dalle liste equivalenti. "
             "`lunghezza_km`, dislivello e quote possono essere precomputati da cache; "
+            'per filtri tipo ">= 700 m di salita" preferisci `dislivello_salita_m`. '
             "`null` resta possibile. `difficolta_cai=sconosciuta` e `lunghezza_km` null "
             "non significano facile o corto."
         ),
@@ -207,6 +209,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "raggio_km (default 5) vale solo per sentieri e ricoveri. "
             "Preferisci questo a una catena di cerca_localita + cerca_sentieri. "
             "`lunghezza_km`, dislivello e quote possono essere precomputati da cache; "
+            'per filtri tipo ">= 700 m di salita" preferisci `dislivello_salita_m`. '
             "`null` resta possibile (cache incompleta o solo Overpass). "
             "`difficolta_cai=sconosciuta` e `lunghezza_km` null non significano facile o corto. "
             "Se le fonti OSM degradano dopo il geocoding, restituisce la localita' con sentieri "

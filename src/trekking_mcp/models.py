@@ -3,7 +3,18 @@ from __future__ import annotations
 from datetime import datetime
 from enum import IntEnum, StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+
+def dislivelli_indipendenti_verso(positivo: int | None, negativo: int | None) -> tuple[int | None, int | None]:
+    """Salita e lavoro verticale indipendenti dal verso OSM.
+
+    Restituisce ``(dislivello_salita_m, dislivello_totale_verso_m)``.
+    Se manca P o N non inventa valori.
+    """
+    if positivo is None or negativo is None:
+        return None, None
+    return max(positivo, negativo), positivo + negativo
 
 
 class SacScale(StrEnum):
@@ -46,6 +57,8 @@ class Coord(BaseModel):
 class Sentiero(BaseModel):
     """Un percorso escursionistico, da una relation OSM `route=hiking`."""
 
+    model_config = ConfigDict(json_schema_mode_override="serialization")
+
     osm_relation_id: int
     ref: str | None = Field(default=None, description="Numero del sentiero, es. '103'")
     nome: str | None = None
@@ -80,6 +93,29 @@ class Sentiero(BaseModel):
         default=None,
         description="Dislivello negativo precomputato (m); null = non in cache",
     )
+
+    @computed_field(
+        description=(
+            "Dislivello nel verso in salita (max di positivo e negativo); "
+            "indipendente dal verso OSM; usare per confronti di impegno in salita; "
+            "null se manca positivo o negativo in cache"
+        )
+    )
+    @property
+    def dislivello_salita_m(self) -> int | None:
+        salita, _ = dislivelli_indipendenti_verso(self.dislivello_positivo_m, self.dislivello_negativo_m)
+        return salita
+
+    @computed_field(
+        description=(
+            "Somma salita+discesa nel verso mappato (= nel verso opposto); null se manca positivo o negativo in cache"
+        )
+    )
+    @property
+    def dislivello_totale_verso_m(self) -> int | None:
+        _, totale = dislivelli_indipendenti_verso(self.dislivello_positivo_m, self.dislivello_negativo_m)
+        return totale
+
     quota_minima_m: int | None = Field(
         default=None,
         description="Quota minima precomputata (m); null = non in cache",
@@ -107,6 +143,8 @@ class PuntoQuotato(BaseModel):
 class ProfiloAltimetrico(BaseModel):
     """Profilo di un percorso: quote campionate e dislivelli cumulati."""
 
+    model_config = ConfigDict(json_schema_mode_override="serialization")
+
     punti: list[PuntoQuotato] = Field(
         default_factory=list,
         description="Campione dei punti quotati, diradato per restare leggibile: vedi `punti_quotati`",
@@ -130,6 +168,29 @@ class ProfiloAltimetrico(BaseModel):
             "su un percorso lungo il campionamento viene diradato per non moltiplicare le richieste."
         ),
     )
+
+    @computed_field(
+        description=(
+            "Dislivello nel verso in salita (max di positivo e negativo); "
+            "indipendente dal verso OSM; usare per confronti di impegno in salita"
+        )
+    )
+    @property
+    def dislivello_salita_m(self) -> int:
+        salita, _ = dislivelli_indipendenti_verso(self.dislivello_positivo_m, self.dislivello_negativo_m)
+        assert salita is not None
+        return salita
+
+    @computed_field(
+        description=(
+            "Somma salita+discesa nel verso mappato (= nel verso opposto); lavoro verticale one-way inclusi saliscendi"
+        )
+    )
+    @property
+    def dislivello_totale_verso_m(self) -> int:
+        _, totale = dislivelli_indipendenti_verso(self.dislivello_positivo_m, self.dislivello_negativo_m)
+        assert totale is not None
+        return totale
 
 
 class ZonaValanghe(BaseModel):

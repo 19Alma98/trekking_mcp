@@ -23,6 +23,9 @@ def test_riga_profilo_da_aggregati():
     riga = riga_da_profilo(123, profilo, fonte="open-meteo")
     assert riga["osm_id"] == 123
     assert riga["dislivello_positivo_m"] == 100
+    assert riga["dislivello_negativo_m"] == 90
+    assert "dislivello_salita_m" not in riga
+    assert "dislivello_totale_verso_m" not in riga
     assert isinstance(riga["punti"], list)
     assert riga["punti"][0]["lat"] == 45.0
     assert riga["punti"][0]["quota_m"] == 1000

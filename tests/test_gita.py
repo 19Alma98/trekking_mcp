@@ -238,6 +238,24 @@ def test_con_profilo_altimetrico_non_segnala_lunghezza_assente():
     assert not any(s.categoria == "dati" and "lunghezza" in s.messaggio.lower() for s in segnali)
 
 
+def test_impegno_usa_dislivello_salita_indipendente_dal_verso():
+    profilo = ProfiloUscita(difficolta_max="E", attrezzatura_artva=True, persone=2)
+    # Verso OSM quasi tutto in discesa: D+ basso, ma salita reale = 1390
+    profilo_alt = ProfiloAltimetrico(
+        lunghezza_km=9.5,
+        dislivello_positivo_m=8,
+        dislivello_negativo_m=1390,
+    )
+
+    segnali = _segnali(DifficoltaCAI.E, profilo, None, [], profilo_alt)
+
+    logistica = [s for s in segnali if s.categoria == "logistica"]
+    assert logistica, "salita indipendente dal verso >= 1200 deve segnalare impegno"
+    assert "1390" in logistica[0].messaggio
+    assert "verso" in logistica[0].messaggio.lower() or "indipendent" in logistica[0].messaggio.lower()
+    assert logistica[0].severita == "info"
+
+
 async def test_valuta_gita_estate_salta_valanghe_senza_chiamare_caaml(httpx2_mock: respx.Router, monkeypatch):
     import httpx
 
