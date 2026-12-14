@@ -15,7 +15,7 @@ from trekking_mcp.sources.fasce_quota import seleziona_cime_per_fasce, seleziona
 from trekking_mcp.sources.luoghi_simili import localita_da_elemento, query_cime_bbox
 from trekking_mcp.tools.registrazione import extended_tool
 
-RAGGIO_KM_DEFAULT = 40.0
+RAGGIO_KM_DEFAULT = 20.0
 
 
 async def esegui_esplora_zona(
@@ -133,7 +133,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             "un trekking vicino a un posto o una cima generica nella zona. "
             "Restituisce `cime` e `sentieri` gia' campionati in modo bilanciato per "
             "ambiente di quota (liste piatte). Non e' difficolta' CAI/SAC. "
-            "Default `raggio_km` 40 (max 50); per restare su citta'/collina passa un raggio "
+            "Default `raggio_km` 20 (max 50); per restare su citta'/collina passa un raggio "
             "piu' basso (es. 10-15). Non calcola il profilo a runtime ne' il meteo: espone "
             "lunghezza, dislivello e quote quando disponibili; "
             'per filtri tipo ">= 700 m di salita" preferisci `dislivello_salita_m`. '
@@ -160,7 +160,7 @@ def registra(mcp: MCPServer, risorse: Risorse) -> None:
             float,
             Field(
                 description=(
-                    "Raggio massimo di ricerca in km (default 40, max 50). "
+                    "Raggio massimo di ricerca in km (default 20, max 50). "
                     "Per restringere a zona urbana/collinare passa un valore piu' basso (es. 10-15)."
                 ),
                 gt=0,
