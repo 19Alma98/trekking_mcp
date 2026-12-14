@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
 import respx
 
 from trekking_mcp.config import Config
+from trekking_mcp.models import Coord
 from trekking_mcp.sources import overpass
 from trekking_mcp.sources.luoghi_simili import cerca_simili_nel_raggio
 
@@ -161,30 +163,43 @@ async def test_leggi_geometria_da_supabase(httpx2_mock: respx.Router, con_supaba
 
 
 async def test_sentieri_e_ricoveri_due_rpc(httpx2_mock: respx.Router, con_supabase):
-    sentieri = httpx2_mock.post(f"{RPC}/osm_cerca_sentieri").respond(200, json={"elements": [SENTIERO]})
+    passante = {**SENTIERO, "distanza_m": 120, "distanza_partenza_m": 2400}
+    sentieri = httpx2_mock.post(f"{RPC}/osm_sentieri_attorno").respond(200, json={"elements": [passante]})
     ricoveri = httpx2_mock.post(f"{RPC}/osm_cerca_ricoveri").respond(200, json={"elements": [RIFUGIO]})
 
-    trovati, rifugi = await overpass.cerca_sentieri_e_ricoveri(
-        con_supabase, sud=45.5, ovest=7.8, nord=45.7, est=8.0, lat=45.6, lon=7.9, raggio_m=5000, testo="Mucrone"
+    trovati, rifugi = await overpass.cerca_sentieri_attorno_e_ricoveri(
+        con_supabase,
+        lat=45.6,
+        lon=7.9,
+        raggio_sentieri_m=500,
+        raggio_ricoveri_m=5000,
+        partenza=Coord(lat=45.57, lon=8.05),
     )
 
     assert [s.ref for s in trovati] == ["C19"]
+    assert trovati[0].distanza_km == 0.1, "distanza dal tracciato, non dal centroide"
+    assert trovati[0].distanza_partenza_km == 2.4
     assert [r.nome for r in rifugi] == ["Rifugio"]
     assert _corpo(ricoveri) == {"lat": 45.6, "lon": 7.9, "raggio_m": 5000}
-    assert _corpo(sentieri)["testo"] == "Mucrone"
+    corpo = _corpo(sentieri)
+    assert corpo["raggio_m"] == 500
+    assert corpo["testo"] is None, "il toponimo non deve filtrare i sentieri che passano dalla meta"
+    assert (corpo["partenza_lat"], corpo["partenza_lon"]) == (45.57, 8.05)
 
 
 async def test_sentieri_e_ricoveri_se_una_rpc_fallisce_usa_overpass(httpx2_mock: respx.Router, con_supabase):
-    httpx2_mock.post(f"{RPC}/osm_cerca_sentieri").respond(200, json={"elements": [SENTIERO]})
+    httpx2_mock.post(f"{RPC}/osm_sentieri_attorno").respond(200, json={"elements": [SENTIERO]})
     httpx2_mock.post(f"{RPC}/osm_cerca_ricoveri").respond(500)
     over = httpx2_mock.post(OVERPASS).respond(200, json={"elements": [SENTIERO, RIFUGIO]})
 
-    trovati, rifugi = await overpass.cerca_sentieri_e_ricoveri(
-        con_supabase, sud=45.5, ovest=7.8, nord=45.7, est=8.0, lat=45.6, lon=7.9, raggio_m=5000
+    trovati, rifugi = await overpass.cerca_sentieri_attorno_e_ricoveri(
+        con_supabase, lat=45.6, lon=7.9, raggio_sentieri_m=500, raggio_ricoveri_m=5000
     )
 
     assert len(trovati) == 1 and len(rifugi) == 1
     assert over.call_count == 1
+    ql = parse_qs(over.calls[0].request.content.decode())["data"][0]
+    assert 'relation["route"="hiking"]["type"="route"](around:500,45.6,7.9);' in ql
 
 
 async def test_luoghi_simili_da_supabase(httpx2_mock: respx.Router, con_supabase):

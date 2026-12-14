@@ -189,7 +189,7 @@ async def test_client_senza_peer_http_non_e_limitato(risorse_con, monkeypatch):
     async def _vuoto(*_a, **_k):
         return []
 
-    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri", _vuoto)
+    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri_attorno", _vuoto)
 
     async with Client(crea_server(risorse=risorse)) as client:
         for _ in range(4):
@@ -207,7 +207,7 @@ async def test_client_con_ip_simulato_viene_limitato(risorse_con, monkeypatch):
     async def _vuoto(*_a, **_k):
         return []
 
-    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri", _vuoto)
+    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri_attorno", _vuoto)
 
     async with Client(crea_server(risorse=risorse)) as client:
         assert not (await client.call_tool("cerca_sentieri", {"lat": 45.5, "lon": 7.5})).is_error

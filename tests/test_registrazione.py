@@ -56,7 +56,7 @@ async def test_il_client_riceve_il_messaggio_non_il_traceback(monkeypatch, risor
     async def _giu(*args: object, **kwargs: object) -> None:
         raise FonteNonDisponibile("overpass", "HTTP 503")
 
-    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri", _giu)
+    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri_attorno", _giu)
 
     async with Client(crea_server(risorse=risorse)) as client:
         esito = await client.call_tool("cerca_sentieri", {"lat": 45.5, "lon": 7.5})

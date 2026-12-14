@@ -134,6 +134,16 @@ curl -s "https://<PROJECT_REF>.supabase.co/rest/v1/rpc/osm_cerca_sentieri" \
   -d '{"sud": 45.60, "ovest": 7.94, "nord": 45.66, "est": 8.02}'
 ```
 
+Sentieri il cui tracciato passa entro 500 m dal Mucrone, con distanza dal
+tracciato e dalla partenza (Oropa). La usano `esplora_zona`, `cerca_sentieri` e
+`sentieri_verso_localita` (migrazione `20261215000000_osm_sentieri_attorno.sql`):
+
+```bash
+curl -s "https://<PROJECT_REF>.supabase.co/rest/v1/rpc/osm_sentieri_attorno" \
+  -H "apikey: <ANON_KEY>" -H "Content-Type: application/json" \
+  -d '{"lat": 45.635, "lon": 7.955, "raggio_m": 500, "partenza_lat": 45.628, "partenza_lon": 7.979}'
+```
+
 ## 6. Collegare il server MCP
 
 Il server prova Supabase prima di Overpass quando conosce URL e chiave

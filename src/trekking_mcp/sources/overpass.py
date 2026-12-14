@@ -102,6 +102,9 @@ def sentiero_da_relation(rel: OverpassElement) -> Sentiero:
     if lunghezza is None:
         lunghezza = _lunghezza_km_da_tag(tags.get("distance"))
 
+    distanza_km = _km_da_metri(rel.get("distanza_m"))
+    distanza_partenza_km = _km_da_metri(rel.get("distanza_partenza_m"))
+
     return Sentiero(
         osm_relation_id=rel["id"],
         ref=tags.get("ref"),
@@ -119,8 +122,16 @@ def sentiero_da_relation(rel: OverpassElement) -> Sentiero:
         quota_minima_m=agg.get("quota_minima_m"),
         quota_massima_m=agg.get("quota_massima_m"),
         centro=centro,
+        distanza_km=distanza_km,
+        distanza_partenza_km=distanza_partenza_km,
         osm_url=f"https://www.openstreetmap.org/relation/{rel['id']}",
     )
+
+
+def _km_da_metri(valore: object) -> float | None:
+    if isinstance(valore, bool) or not isinstance(valore, int | float):
+        return None
+    return round(float(valore) / 1000.0, 1)
 
 
 def ricovero_da_element(el: OverpassElement) -> Ricovero | None:
@@ -220,38 +231,48 @@ def query_sentieri(
     return intestazione(config) + selettore + "out tags center;"
 
 
+def _selettore_sentieri_attorno(
+    *,
+    lat: float,
+    lon: float,
+    raggio_m: int,
+    ref: str | None = None,
+    operatore: str | None = None,
+    testo: str | None = None,
+) -> str:
+    """Relation escursionistiche con almeno un membro entro `raggio_m` dal punto."""
+    filtri = ['["route"="hiking"]', '["type"="route"]']
+    if ref:
+        filtri.append(f'["ref"="{escape(ref)}"]')
+    if operatore:
+        filtri.append(f'["operator"~"{escape(pattern_operatore(operatore))}",i]')
+    if testo and testo.strip():
+        filtri.append(f'[~"^(name|from|to|description)$"~"{_escape_regex(testo.strip())}",i]')
+    return f"relation{''.join(filtri)}(around:{raggio_m},{lat},{lon});"
+
+
+def query_sentieri_attorno(
+    config: Config,
+    *,
+    lat: float,
+    lon: float,
+    raggio_m: int,
+    ref: str | None = None,
+    operatore: str | None = None,
+    testo: str | None = None,
+) -> str:
+    """Riserva Overpass di `osm_sentieri_attorno` (senza distanza dal tracciato)."""
+    selettore = _selettore_sentieri_attorno(
+        lat=lat, lon=lon, raggio_m=raggio_m, ref=ref, operatore=operatore, testo=testo
+    )
+    return intestazione(config) + selettore + "out tags center;"
+
+
 def query_ricoveri(config: Config, *, lat: float, lon: float, raggio_m: int) -> str:
     """Rifugi gestiti, bivacchi e ripari entro un raggio."""
     return (
         intestazione(config)
         + "("
-        + _selettori_ricoveri(lat=lat, lon=lon, raggio_m=raggio_m)
-        + ");"
-        + "out tags center;"
-    )
-
-
-def query_sentieri_e_ricoveri(
-    config: Config,
-    *,
-    sud: float,
-    ovest: float,
-    nord: float,
-    est: float,
-    lat: float,
-    lon: float,
-    raggio_m: int,
-    testo: str | None = None,
-) -> str:
-    """Sentieri nel riquadro e ricoveri nel raggio, in un'unica query.
-
-    Overpass e' la fonte lenta (e serializzata dal semaforo): due query in fila
-    pagano due volte coda e round-trip. L'unione le paga una volta sola.
-    """
-    return (
-        intestazione(config)
-        + "("
-        + _selettore_sentieri(sud=sud, ovest=ovest, nord=nord, est=est, testo=testo)
         + _selettori_ricoveri(lat=lat, lon=lon, raggio_m=raggio_m)
         + ");"
         + "out tags center;"
@@ -381,6 +402,62 @@ async def cerca_sentieri(
     return [sentiero_da_relation(el) for el in dati.get("elements", []) if el.get("type") == "relation"]
 
 
+def _argomenti_attorno(
+    *,
+    lat: float,
+    lon: float,
+    raggio_m: int,
+    ref: str | None,
+    operatore: str | None,
+    testo: str | None,
+    partenza: Coord | None,
+) -> dict[str, object]:
+    return {
+        "lat": lat,
+        "lon": lon,
+        "raggio_m": raggio_m,
+        "ref": ref,
+        "operatore": operatore,
+        "testo": testo,
+        "partenza_lat": partenza.lat if partenza else None,
+        "partenza_lon": partenza.lon if partenza else None,
+    }
+
+
+def _sentieri(dati: OverpassResponse) -> list[Sentiero]:
+    return [sentiero_da_relation(el) for el in dati.get("elements", []) if el.get("type") == "relation"]
+
+
+async def cerca_sentieri_attorno(
+    risorse: Risorse,
+    *,
+    lat: float,
+    lon: float,
+    raggio_m: int,
+    ref: str | None = None,
+    operatore: str | None = None,
+    testo: str | None = None,
+    partenza: Coord | None = None,
+) -> list[Sentiero]:
+    """Sentieri il cui tracciato passa entro `raggio_m` dal punto.
+
+    Da Supabase arriva anche `distanza_km` dal tracciato (e `distanza_partenza_km`
+    se si passa `partenza`); da Overpass restano None e il chiamante ripiega sul
+    centroide.
+    """
+    dati = await da_supabase_o_overpass(
+        risorse,
+        "osm_sentieri_attorno",
+        _argomenti_attorno(
+            lat=lat, lon=lon, raggio_m=raggio_m, ref=ref, operatore=operatore, testo=testo, partenza=partenza
+        ),
+        query_sentieri_attorno(
+            risorse.config, lat=lat, lon=lon, raggio_m=raggio_m, ref=ref, operatore=operatore, testo=testo
+        ),
+    )
+    return _sentieri(dati)
+
+
 async def cerca_ricoveri(risorse: Risorse, *, lat: float, lon: float, raggio_m: int) -> list[Ricovero]:
     dati = await da_supabase_o_overpass(
         risorse,
@@ -395,37 +472,48 @@ def _ricoveri(dati: OverpassResponse) -> list[Ricovero]:
     return [r for el in dati.get("elements", []) if el.get("tags") and (r := ricovero_da_element(el)) is not None]
 
 
-async def cerca_sentieri_e_ricoveri(
+async def cerca_sentieri_attorno_e_ricoveri(
     risorse: Risorse,
     *,
-    sud: float,
-    ovest: float,
-    nord: float,
-    est: float,
     lat: float,
     lon: float,
-    raggio_m: int,
-    testo: str | None = None,
+    raggio_sentieri_m: int,
+    raggio_ricoveri_m: int,
+    partenza: Coord | None = None,
 ) -> tuple[list[Sentiero], list[Ricovero]]:
-    """Sentieri e ricoveri: due RPC Supabase in parallelo, o una sola query Overpass."""
+    """Sentieri che passano vicino al punto e ricoveri nel raggio.
+
+    Due RPC Supabase in parallelo, o una sola query Overpass: Overpass e' la fonte
+    lenta (e serializzata dal semaforo), due query in fila pagherebbero due volte
+    coda e round-trip.
+    """
     if risorse.supabase is not None:
         da_sentieri, da_ricoveri = await asyncio.gather(
             risorse.supabase.rpc(
-                "osm_cerca_sentieri", {"sud": sud, "ovest": ovest, "nord": nord, "est": est, "testo": testo}
+                "osm_sentieri_attorno",
+                _argomenti_attorno(
+                    lat=lat,
+                    lon=lon,
+                    raggio_m=raggio_sentieri_m,
+                    ref=None,
+                    operatore=None,
+                    testo=None,
+                    partenza=partenza,
+                ),
             ),
-            risorse.supabase.rpc("osm_cerca_ricoveri", {"lat": lat, "lon": lon, "raggio_m": raggio_m}),
+            risorse.supabase.rpc("osm_cerca_ricoveri", {"lat": lat, "lon": lon, "raggio_m": raggio_ricoveri_m}),
         )
         if da_sentieri is not None and da_ricoveri is not None:
-            return (
-                [sentiero_da_relation(el) for el in da_sentieri["elements"] if el.get("type") == "relation"],
-                _ricoveri(da_ricoveri),
-            )
+            return _sentieri(da_sentieri), _ricoveri(da_ricoveri)
 
     dati = await esegui(
         risorse,
-        query_sentieri_e_ricoveri(
-            risorse.config, sud=sud, ovest=ovest, nord=nord, est=est, lat=lat, lon=lon, raggio_m=raggio_m, testo=testo
-        ),
+        intestazione(risorse.config)
+        + "("
+        + _selettore_sentieri_attorno(lat=lat, lon=lon, raggio_m=raggio_sentieri_m)
+        + _selettori_ricoveri(lat=lat, lon=lon, raggio_m=raggio_ricoveri_m)
+        + ");"
+        + "out tags center;",
     )
     sentieri: list[Sentiero] = []
     ricoveri: list[Ricovero] = []

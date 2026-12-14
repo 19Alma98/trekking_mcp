@@ -76,7 +76,7 @@ async def esegui_esplora_zona(
 
     async def gamba_sentieri() -> tuple[list[Sentiero], str | None]:
         try:
-            grezzi = await overpass.cerca_sentieri(risorse, sud=sud, ovest=ovest, nord=nord, est=est)
+            grezzi = await overpass.cerca_sentieri_attorno(risorse, lat=clat, lon=clon, raggio_m=int(raggio_km * 1000))
         except FonteNonDisponibile as exc:
             return [], exc.messaggio_utente()
         return grezzi, None

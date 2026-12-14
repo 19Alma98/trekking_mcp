@@ -127,7 +127,17 @@ class Sentiero(BaseModel):
     centro: Coord | None = Field(default=None, description="Centroide approssimato")
     distanza_km: float | None = Field(
         default=None,
-        description="Distanza del centroide dal punto di ricerca, se noto",
+        description=(
+            "Distanza minima del tracciato dal punto di ricerca (0 = ci passa); "
+            "se il tracciato non e' disponibile, distanza del centroide"
+        ),
+    )
+    distanza_partenza_km: float | None = Field(
+        default=None,
+        description=(
+            "Solo in sentieri_verso_localita con vicino_a_*: distanza minima del tracciato "
+            "dal punto di partenza (0 = ci passa)"
+        ),
     )
     profilo: ProfiloAltimetrico | None = Field(
         default=None, description="Popolato solo su richiesta esplicita: richiede una query piu' pesante"

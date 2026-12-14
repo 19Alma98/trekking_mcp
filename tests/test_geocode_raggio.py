@@ -374,7 +374,7 @@ async def test_esegui_sentieri_verso_usa_risolvi_con_contesto(monkeypatch, risor
         return []
 
     monkeypatch.setattr("trekking_mcp.tools.sentieri.risolvi_localita", _risolvi)
-    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri", _sentieri)
+    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri_attorno", _sentieri)
     monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_ricoveri", _ricoveri)
     ctx = FakeCtx()
     out = await esegui_sentieri_verso_localita(
