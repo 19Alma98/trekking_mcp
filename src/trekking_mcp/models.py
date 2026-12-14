@@ -94,7 +94,7 @@ class Sentiero(BaseModel):
         description="Dislivello negativo precomputato (m); null = non in cache",
     )
 
-    @computed_field(
+    @computed_field(  # type: ignore[prop-decorator]
         description=(
             "Dislivello nel verso in salita (max di positivo e negativo); "
             "indipendente dal verso OSM; usare per confronti di impegno in salita; "
@@ -106,7 +106,7 @@ class Sentiero(BaseModel):
         salita, _ = dislivelli_indipendenti_verso(self.dislivello_positivo_m, self.dislivello_negativo_m)
         return salita
 
-    @computed_field(
+    @computed_field(  # type: ignore[prop-decorator]
         description=(
             "Somma salita+discesa nel verso mappato (= nel verso opposto); null se manca positivo o negativo in cache"
         )
@@ -169,7 +169,7 @@ class ProfiloAltimetrico(BaseModel):
         ),
     )
 
-    @computed_field(
+    @computed_field(  # type: ignore[prop-decorator]
         description=(
             "Dislivello nel verso in salita (max di positivo e negativo); "
             "indipendente dal verso OSM; usare per confronti di impegno in salita"
@@ -181,7 +181,7 @@ class ProfiloAltimetrico(BaseModel):
         assert salita is not None
         return salita
 
-    @computed_field(
+    @computed_field(  # type: ignore[prop-decorator]
         description=(
             "Somma salita+discesa nel verso mappato (= nel verso opposto); lavoro verticale one-way inclusi saliscendi"
         )
