@@ -307,21 +307,13 @@ class EsploraZona(BaseModel):
     )
     cime: list[Localita] = Field(
         default_factory=list,
-        description="Unione campionata delle fasce (retrocompatibile se si ignorano `fasce`)",
+        description="Cime campionate nel raggio, bilanciate per ambiente di quota",
     )
     sentieri: list[Sentiero] = Field(
         default_factory=list,
-        description="Unione campionata delle fasce piu' eventuali non assegnabili",
+        description="Sentieri campionati nel raggio (bilanciati per quota quando assegnabili)",
     )
     ricoveri: list[Ricovero] = Field(default_factory=list)
-    fasce: list[FasciaEsplorazione] = Field(
-        default_factory=list,
-        description=(
-            "Cime e sentieri ripartiti per ambiente di quota "
-            "(collina / media / alta montagna / alta quota). "
-            "Non indica difficolta' escursionistica CAI/SAC."
-        ),
-    )
     avvisi: list[str] = Field(default_factory=list)
 
 
