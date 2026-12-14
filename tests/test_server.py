@@ -116,12 +116,15 @@ async def test_le_istruzioni_preferiscono_esplora_zona(mcp):
     assert "esplora_zona" in (mcp.instructions or "")
 
 
-async def test_le_istruzioni_spiegano_fasce_quota_esplora(mcp):
+async def test_le_istruzioni_varieta_quota_senza_jargon_fasce(mcp):
     testo = (mcp.instructions or "").casefold()
-    assert "fasce" in testo
-    assert "collina" in testo or "media montagna" in testo
-    assert "raggio" in testo
-    assert "facile" in testo  # avviso a non confondere fasce con facilità
+    assert "fasce" not in testo
+    assert "esplora_zona" in testo
+    assert "quota" in testo
+    # non confondere ambiente di quota con difficoltà
+    assert "facile" in testo or "difficolta" in testo or "difficoltà" in testo
+    # linguaggio verso utente
+    assert "non disponibile" in testo or "non indicato" in testo
 
 
 async def test_le_istruzioni_spiegano_supabase_e_parallelismo(mcp):
@@ -144,9 +147,9 @@ async def test_le_istruzioni_spiegano_i_campi_osm_incompleti(mcp):
 
 async def test_le_istruzioni_spiegano_metriche_precomputate(mcp):
     testo = (mcp.instructions or "").casefold()
-    assert "precomput" in testo or "cache" in testo
     assert "dislivello" in testo
     assert "profilo_altimetrico" in (mcp.instructions or "")
+    assert "non disponibile" in testo or "precomput" in testo
 
 
 async def test_le_istruzioni_indirizzano_ai_tool_di_lookup(mcp):
