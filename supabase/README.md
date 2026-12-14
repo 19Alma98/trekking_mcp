@@ -10,7 +10,7 @@ Dati (c) contributori OpenStreetMap, licenza [ODbL 1.0](https://opendatacommons.
 
 | Pezzo | Dove | Cosa fa |
 |---|---|---|
-| Funzioni RPC | `supabase/migrations/*_osm_api.sql`, `*_osm_cache_profilo.sql` | API pubblica in `public`: `osm_cerca_sentieri`, `osm_cerca_ricoveri`, `osm_luoghi_nel_riquadro`, `osm_leggi_sentiero`, `osm_leggi_geometria`, `osm_leggi_profilo`, `osm_info` |
+| Funzioni RPC | `supabase/migrations/*_osm_api.sql`, `*_osm_cache_profilo.sql`, `*_osm_cime_nel_riquadro.sql` | API pubblica in `public`: `osm_cerca_sentieri`, `osm_cerca_ricoveri`, `osm_luoghi_nel_riquadro`, `osm_cime_nel_riquadro`, `osm_leggi_sentiero`, `osm_leggi_geometria`, `osm_leggi_profilo`, `osm_info` |
 | Tabelle OSM | schema `osm` (non esposto da PostgREST) | create e sostituite ogni giorno dal caricatore |
 | Cache profili | schema `osm_cache` (non esposto da PostgREST) | tabella `sentieri_profilo`: aggregati DEM e punti diradati; sopravvive allo swap `osm` / `osm_nuovo` |
 | Caricatore | `scripts/carica_osm.py` | carica in `osm_nuovo`, semplifica i tracciati, scambia `osm_nuovo` → `osm` in una transazione |
