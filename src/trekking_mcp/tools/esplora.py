@@ -101,6 +101,7 @@ async def esegui_esplora_zona(
         raggio_km=raggio_km,
         limite=limite_cime,
         quota_minima_m=quota_minima_m,
+        sentieri=grezzi_sentieri,
     )
     _fasce_sentieri, sentieri = seleziona_sentieri_per_fasce(
         grezzi_sentieri,

@@ -41,8 +41,21 @@ def _fasce_vuote() -> list[FasciaEsplorazione]:
     ]
 
 
-def _chiave_cima(c: Localita) -> tuple[int, float]:
-    return (-(c.quota_m or 0), c.distanza_km if c.distanza_km is not None else 0.0)
+def _cima_ha_sentiero_vicino(cima: Localita, sentieri: list[Sentiero]) -> bool:
+    for s in sentieri:
+        if s.centro is None:
+            continue
+        if distanza_km(cima.coord.lat, cima.coord.lon, s.centro.lat, s.centro.lon) <= _RAGGIO_ASSEGNAZIONE_SENTIERO_KM:
+            return True
+    return False
+
+
+def _chiave_cima_esplorazione(c: Localita, *, collegata: bool) -> tuple[int, float, int]:
+    return (
+        0 if collegata else 1,
+        c.distanza_km if c.distanza_km is not None else 0.0,
+        -(c.quota_m or 0),
+    )
 
 
 def seleziona_cime_per_fasce(
@@ -53,6 +66,7 @@ def seleziona_cime_per_fasce(
     raggio_km: float,
     limite: int,
     quota_minima_m: int | None,
+    sentieri: list[Sentiero] | None = None,
 ) -> tuple[list[FasciaEsplorazione], list[Localita], list[Localita]]:
     """Campiona cime per fascia; flat = unione campioni; terzo = tutte le cime quotate nel raggio."""
     nel_raggio = seleziona_cime(
@@ -64,6 +78,8 @@ def seleziona_cime_per_fasce(
         quota_minima_m=quota_minima_m,
     )
     quotate = [c for c in nel_raggio if c.quota_m is not None]
+    sentieri_eff = sentieri or []
+    collegamento = {id(c): _cima_ha_sentiero_vicino(c, sentieri_eff) for c in quotate}
     buckets: dict[FasciaQuota, list[Localita]] = {f: [] for f, _, _ in SOGLIE_FASCE_QUOTA_M}
     for cima in quotate:
         fascia = fascia_da_quota(cima.quota_m)
@@ -75,7 +91,10 @@ def seleziona_cime_per_fasce(
     fasce = _fasce_vuote()
     flat: list[Localita] = []
     for fascia_out in fasce:
-        candidati_f = sorted(buckets[fascia_out.id], key=_chiave_cima)
+        candidati_f = sorted(
+            buckets[fascia_out.id],
+            key=lambda c: _chiave_cima_esplorazione(c, collegata=collegamento[id(c)]),
+        )
         scelti = candidati_f[:per_fascia]
         fascia_out.cime = scelti
         flat.extend(scelti)

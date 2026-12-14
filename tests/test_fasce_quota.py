@@ -66,6 +66,7 @@ def test_seleziona_cime_per_fasce_stile_biella():
         raggio_km=40,
         limite=10,
         quota_minima_m=None,
+        sentieri=[],
     )
     ids = {f.id: f for f in fasce}
     assert [c.nome for c in ids[FasciaQuota.COLLINA].cime] == ["Bric"]
@@ -88,11 +89,55 @@ def test_raggio_stretto_fasce_alte_vuote():
         raggio_km=8,
         limite=10,
         quota_minima_m=None,
+        sentieri=[],
     )
     ids = {f.id: f for f in fasce}
     assert ids[FasciaQuota.COLLINA].cime
     assert ids[FasciaQuota.ALTA_MONTAGNA].cime == []
     assert ids[FasciaQuota.ALTA_QUOTA].cime == []
+
+
+def test_collegata_precede_orfana_anche_se_piu_lontana():
+    centro_lat, centro_lon = 45.57, 8.09
+    collegata = _cima("Mucrone", lat=45.62, lon=7.94, quota=2335)
+    orfana = _cima("OrfanaAlta", lat=45.58, lon=8.05, quota=2400)
+    sentieri = [_sentiero("D24", lat=45.621, lon=7.941, quota_max=2400)]
+
+    fasce, flat, _ = seleziona_cime_per_fasce(
+        [collegata, orfana],
+        lat=centro_lat,
+        lon=centro_lon,
+        raggio_km=20,
+        limite=10,
+        quota_minima_m=None,
+        sentieri=sentieri,
+    )
+    nomi_alta = [c.nome for c in next(f for f in fasce if f.id == FasciaQuota.ALTA_MONTAGNA).cime]
+    assert nomi_alta[0] == "Mucrone"
+    assert "OrfanaAlta" in nomi_alta
+    assert nomi_alta.index("Mucrone") < nomi_alta.index("OrfanaAlta")
+
+
+def test_tra_collegate_vince_la_piu_vicina_anche_se_piu_bassa():
+    centro_lat, centro_lon = 45.57, 8.09
+    vicina = _cima("Mucrone", lat=45.62, lon=7.94, quota=2335)
+    lontana = _cima("CornoFinto", lat=45.70, lon=7.85, quota=2900)
+    sentieri = [
+        _sentiero("NEAR", lat=45.621, lon=7.941),
+        _sentiero("FAR", lat=45.701, lon=7.851),
+    ]
+    fasce, _flat, _ = seleziona_cime_per_fasce(
+        [vicina, lontana],
+        lat=centro_lat,
+        lon=centro_lon,
+        raggio_km=40,
+        limite=10,
+        quota_minima_m=None,
+        sentieri=sentieri,
+    )
+    nomi = [c.nome for c in next(f for f in fasce if f.id == FasciaQuota.ALTA_MONTAGNA).cime]
+    assert nomi[0] == "Mucrone"
+    assert nomi.index("Mucrone") < nomi.index("CornoFinto")
 
 
 def test_sentieri_per_quota_massima_e_vicinanza_cima():
