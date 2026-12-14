@@ -51,10 +51,12 @@ Regole d'uso:
   Per la difficolta' usa `difficolta_cai` / `sac_scale` / dislivello quando
   presenti; se mancano, dillo all'utente ("non indicato su OSM" / "non
   disponibile").
-- `esplora_zona` usa di default un raggio ampio (40 km) per non restare solo
-  sulla collina periurbana. Se l'utente vuole solo zona locale/urbana, richiama
-  con `raggio_km` piu' basso (es. 10-15). Se vuole solo quote alte, usa
-  `quota_minima_m` o privilegia le cime/sentieri con quota piu' alta nei
+- `esplora_zona` usa di default un raggio di 20 km (max 50). Dopo la chiamata,
+  comunica sempre all'utente il range usato (`raggio_km_usato`) e il centro
+  (nome o coordinate di `centro`), es. "cerco entro 20 km da Biella". Se
+  l'utente vuole solo zona locale/urbana, richiama con `raggio_km` piu' basso
+  (es. 10-15). Se vuole un'area piu' ampia o solo quote alte, alza `raggio_km`
+  oppure usa `quota_minima_m` / privilegia le cime con quota piu' alta nei
   risultati.
 - Destinazione nominata ("verso il Mucrone"): preferisci `sentieri_verso_localita`
   (con coordinate di partenza in vicino_a_* se le hai). Poi eventualmente

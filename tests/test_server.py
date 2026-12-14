@@ -127,6 +127,15 @@ async def test_le_istruzioni_varieta_quota_senza_jargon_fasce(mcp):
     assert "non disponibile" in testo or "non indicato" in testo
 
 
+async def test_le_istruzioni_comunicano_raggio_esplora(mcp):
+    testo = (mcp.instructions or "").casefold()
+    assert "esplora_zona" in testo
+    assert "20" in testo
+    assert "raggio" in testo
+    # obbligo di dire all'utente il range usato
+    assert "raggio_km_usato" in testo or ("entro" in testo and "km" in testo)
+
+
 async def test_le_istruzioni_spiegano_supabase_e_parallelismo(mcp):
     testo = (mcp.instructions or "").casefold()
     assert "supabase" in testo
