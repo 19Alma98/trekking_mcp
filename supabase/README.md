@@ -11,17 +11,39 @@ Dati (c) contributori OpenStreetMap, licenza [ODbL 1.0](https://opendatacommons.
 | Pezzo | Dove | Cosa fa |
 |---|---|---|
 | Funzioni RPC | `supabase/migrations/*_osm_api.sql`, `*_osm_cache_profilo.sql`, `*_osm_cime_nel_riquadro.sql` | API pubblica in `public`: `osm_cerca_sentieri`, `osm_cerca_ricoveri`, `osm_luoghi_nel_riquadro`, `osm_cime_nel_riquadro`, `osm_leggi_sentiero`, `osm_leggi_geometria`, `osm_leggi_profilo`, `osm_info` |
-| Tabelle OSM | schema `osm` (non esposto da PostgREST) | create e sostituite ogni giorno dal caricatore |
+| Tabelle OSM | schema `osm` (non esposto da PostgREST) | create dal caricatore, che ogni giorno scrive solo le righe diverse |
 | Cache profili | schema `osm_cache` (non esposto da PostgREST) | tabella `sentieri_profilo`: aggregati DEM e punti diradati; sopravvive allo swap `osm` / `osm_nuovo` |
-| Caricatore | `scripts/carica_osm.py` | carica in `osm_nuovo`, semplifica i tracciati, scambia `osm_nuovo` → `osm` in una transazione |
+| Registro caricamenti | `osm_cache.caricamenti` (la crea il caricatore) | una riga per caricamento riuscito: sequenza e data dell'estratto, modo, righe nuove/modificate/eliminate |
+| Caricatore | `scripts/carica_osm.py` | confronta le impronte e applica a `osm` le sole differenze; se serve ricarica tutto in `osm_nuovo` e lo scambia con `osm`. Sempre in una transazione |
 | Batch profili | `scripts/profilo_batch.py` (dopo il caricatore) | upsert in `osm_cache.sentieri_profilo`; usa il ruolo DB diretto, non l'API anon |
-| Pianificazione | `.github/workflows/carica-osm.yml` | ogni notte: Geofabrik → osmium → Supabase → batch profili DEM (`continue-on-error`), poi release `osm-estratto` |
+| Pianificazione | `.github/workflows/carica-osm.yml` | ogni notte, se c'e' un estratto nuovo: diff Geofabrik → osmium → Supabase → batch profili DEM (`continue-on-error`), poi release `osm-estratto` |
 
 Il client anonimo puo' solo chiamare le funzioni: gli schemi `osm` e
 `osm_cache` non sono raggiungibili via REST (salvo `SELECT` sulla cache per i
 ruoli interni; PostgREST espone i profili solo tramite `osm_leggi_profilo` e il
 blocco `profilo_aggregato` nelle liste). La copia completa dei dati OSM, dovuta
 per la licenza ODbL, e' negli asset della release `osm-estratto`.
+
+### Caricamento incrementale
+
+1. `scripts/novita_osm.py` confronta la sequenza pubblicata da Geofabrik con l'ultima
+   in `osm_cache.caricamenti`: se non c'e' nulla di nuovo il run salta download,
+   caricamento e release. Un lancio a mano carica sempre.
+2. L'estratto intero resta nella cache di GitHub Actions e si aggiorna con i diff
+   giornalieri (`pyosmium-up-to-date`). Senza cache si riscarica intero.
+3. `carica_osm.py` confronta l'`impronta` (hash) di ogni riga con quella nel database
+   e scrive solo righe nuove, cambiate o sparite.
+
+Il caricamento torna completo da solo al primo giro, se cambiano regione, tolleranza
+o `VERSIONE_DATI`, o se oltre il 30% delle righe di una tabella e' diverso. Per
+forzarlo: opzione `completo` del workflow, o `--completo` in locale.
+
+Ultimi caricamenti (SQL Editor):
+
+```sql
+select caricato_il, estratto_del, sequenza, modo, differenze
+from osm_cache.caricamenti order by id desc limit 10;
+```
 
 ### Profili altimetrici
 
@@ -40,7 +62,7 @@ per la licenza ODbL, e' negli asset della release `osm-estratto`.
   quando gira il batch `profilo_batch.py`.
 
 Spazio atteso (misura del 10/12/2026, tracciati semplificati a 5 m): circa
-160 MB, che con 10 m scende ancora. Durante il caricamento convivono la copia
+160 MB, che con 10 m scende ancora. Durante un caricamento completo convivono la copia
 nuova e quella in uso, quindi il picco e' circa il doppio: resta dentro i 500 MB
 del piano gratuito.
 
@@ -115,7 +137,8 @@ workflow), oppure:
 gh workflow run carica-osm.yml --repo 19Alma98/trekking_mcp
 ```
 
-Dura circa mezz'ora: quasi tutta e' il download da Geofabrik.
+Il primo dura circa mezz'ora: quasi tutta e' il download da Geofabrik. I successivi
+scaricano solo i diff giornalieri.
 
 ## 5. Verificare
 
