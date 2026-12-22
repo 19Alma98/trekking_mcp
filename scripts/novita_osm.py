@@ -5,7 +5,7 @@
 # ///
 """Dice se Geofabrik ha pubblicato qualcosa dopo l'ultimo caricamento riuscito.
 
-Confronta la sequenza di `<regione>-updates/state.txt` con l'ultima registrata in
+Confronta la sequenza di `<regione>/updates/state.txt` con l'ultima registrata in
 `osm_cache.caricamenti` e scrive `novita=true|false` in `$GITHUB_OUTPUT`. Nel
 dubbio (tabella assente, rete giu', sequenza mancante) risponde `true`: un giro
 in piu' costa poco, un aggiornamento perso no.
@@ -29,7 +29,7 @@ def ci_sono_novita(pubblicata: int | None, caricata: int | None) -> bool:
 
 
 def sequenza_pubblicata(regione: str) -> int | None:
-    url = f"https://download.geofabrik.de/{regione}-updates/state.txt"
+    url = f"https://download.geofabrik.de/{regione}/updates/state.txt"
     try:
         with urllib.request.urlopen(url, timeout=30) as risposta:
             return sequenza_da_stato(risposta.read().decode())

@@ -94,14 +94,22 @@ jobs:
       - name: Aggiorna l'estratto Geofabrik
         if: steps.controllo.outputs.novita != 'false'
         run: |
-          # pyosmium-up-to-date: 0 = aggiornato, 1 = aggiornato solo in parte
-          # (file comunque valido, il resto domani), oltre = file non toccato.
+          # pyosmium-up-to-date: 0 = aggiornato; 1 = aggiornato in parte (file
+          # valido, il resto domani) ma anche errore imprevisto, quindi conta
+          # solo se la sequenza e' avanzata; oltre = file non toccato.
+          # Senza l'URL di Geofabrik nell'header userebbe i diff mondiali.
+          testata() { osmium fileinfo -g "header.option.osmosis_replication_$1" originale.osm.pbf; }
           if [[ -f originale.osm.pbf ]]; then
-            esito=0
-            uvx --from "osmium>=4.0" pyosmium-up-to-date -v originale.osm.pbf || esito=$?
-            if (( esito <= 1 )); then
-              echo "estratto aggiornato con i diff giornalieri"
-              exit 0
+            esito=2
+            if [[ "$(testata base_url)" == *"://download.geofabrik.de/${REGIONE}/updates"* ]]; then
+              prima="$(testata sequence_number)"
+              esito=0
+              uvx --from "osmium>=4.0" pyosmium-up-to-date -v originale.osm.pbf || esito=$?
+              dopo="$(testata sequence_number)"
+              echo "sequenza: $prima -> $dopo (codice $esito)"
+              if (( esito == 0 )) || { (( esito == 1 )) && [[ "$dopo" != "$prima" ]]; }; then
+                exit 0
+              fi
             fi
             echo "::warning::diff non applicabili (codice $esito): scarico l'estratto intero"
             rm -f originale.osm.pbf
