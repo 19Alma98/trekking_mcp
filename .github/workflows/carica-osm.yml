@@ -69,13 +69,14 @@ jobs:
       - name: Installa uv
         run: python -m pip install --upgrade uv
 
+      # Aggiorna anche `ultimo_controllo` nel database, con o senza novita'.
       # Un lancio a mano carica sempre: puo' servire a cambiare tolleranza.
       - name: Cerca novita'
         id: controllo
-        if: github.event_name == 'schedule'
         env:
+          SEMPRE: ${{ github.event_name != 'schedule' && '--sempre' || '' }}
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
-        run: uv run scripts/novita_osm.py --regione "$REGIONE"
+        run: uv run scripts/novita_osm.py --regione "$REGIONE" $SEMPRE
 
       - name: Installa osmium-tool
         if: steps.controllo.outputs.novita != 'false'
