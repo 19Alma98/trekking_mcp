@@ -761,7 +761,7 @@ svizzeri) e l'istanza VK/mail.ru.
 ### 3.38 Supabase prima di Overpass
 
 Sentieri, ricoveri e luoghi italiani sono anche in un database Supabase,
-ricaricato ogni notte da Geofabrik (`scripts/carica_osm.py`, workflow
+aggiornato ogni notte, per differenze, da Geofabrik (`scripts/carica_osm.py`, workflow
 `carica-osm`). Le funzioni RPC rispondono con la forma di Overpass, quindi
 `sources/supabase.py` e' sottile e a valle non cambia nulla: stessi
 convertitori, stessi modelli.
