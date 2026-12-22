@@ -9,6 +9,9 @@ Confronta la sequenza di `<regione>/updates/state.txt` con l'ultima registrata i
 `osm_cache.caricamenti` e scrive `novita=true|false` in `$GITHUB_OUTPUT`. Nel
 dubbio (tabella assente, rete giu', sequenza mancante) risponde `true`: un giro
 in piu' costa poco, un aggiornamento perso no.
+
+A ogni giro aggiorna anche `ultimo_controllo` in `osm_cache.controlli`, che ci
+siano novita' o no: dice che la pipeline e' viva e tiene attivo il database.
 """
 
 from __future__ import annotations
@@ -26,6 +29,30 @@ def sequenza_da_stato(testo: str) -> int | None:
 
 def ci_sono_novita(pubblicata: int | None, caricata: int | None) -> bool:
     return pubblicata is None or caricata is None or pubblicata > caricata
+
+
+SQL_CONTROLLO = """
+CREATE SCHEMA IF NOT EXISTS osm_cache;
+CREATE TABLE IF NOT EXISTS osm_cache.controlli (
+    regione text PRIMARY KEY,
+    ultimo_controllo timestamptz NOT NULL
+);
+"""
+
+
+def segna_controllo(dsn: str, regione: str) -> None:
+    import psycopg
+
+    try:
+        with psycopg.connect(dsn) as conn:
+            conn.execute(SQL_CONTROLLO)
+            conn.execute(
+                "INSERT INTO osm_cache.controlli VALUES (%s, now()) "
+                "ON CONFLICT (regione) DO UPDATE SET ultimo_controllo = EXCLUDED.ultimo_controllo",
+                (regione,),
+            )
+    except psycopg.Error as e:
+        print(f"::warning::ultimo_controllo non aggiornato: {type(e).__name__}")
 
 
 def sequenza_pubblicata(regione: str) -> int | None:
@@ -56,13 +83,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dsn", default=os.getenv("DATABASE_URL"), help="Default: $DATABASE_URL")
     parser.add_argument("--regione", default="europe/italy")
+    parser.add_argument("--sempre", action="store_true", help="Rispondi novita=true comunque (lancio a mano)")
     args = parser.parse_args()
     if not args.dsn:
         parser.error("serve --dsn o DATABASE_URL")
 
+    segna_controllo(args.dsn, args.regione)
     pubblicata = sequenza_pubblicata(args.regione)
     caricata = sequenza_caricata(args.dsn, args.regione)
-    novita = ci_sono_novita(pubblicata, caricata)
+    novita = args.sempre or ci_sono_novita(pubblicata, caricata)
     print(f"sequenza pubblicata: {pubblicata}, caricata: {caricata}, novita: {novita}")
     if uscita := os.getenv("GITHUB_OUTPUT"):
         with open(uscita, "a", encoding="utf-8") as f:

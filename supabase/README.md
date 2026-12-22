@@ -14,6 +14,7 @@ Dati (c) contributori OpenStreetMap, licenza [ODbL 1.0](https://opendatacommons.
 | Tabelle OSM | schema `osm` (non esposto da PostgREST) | create dal caricatore, che ogni giorno scrive solo le righe diverse |
 | Cache profili | schema `osm_cache` (non esposto da PostgREST) | tabella `sentieri_profilo`: aggregati DEM e punti diradati; sopravvive allo swap `osm` / `osm_nuovo` |
 | Registro caricamenti | `osm_cache.caricamenti` (la crea il caricatore) | una riga per caricamento riuscito: sequenza e data dell'estratto, modo, righe nuove/modificate/eliminate |
+| Ultimo controllo | `osm_cache.controlli` (la crea `novita_osm.py`) | `ultimo_controllo` si aggiorna a ogni giro, anche senza novita' o se il download fallisce |
 | Caricatore | `scripts/carica_osm.py` | confronta le impronte e applica a `osm` le sole differenze; se serve ricarica tutto in `osm_nuovo` e lo scambia con `osm`. Sempre in una transazione |
 | Batch profili | `scripts/profilo_batch.py` (dopo il caricatore) | upsert in `osm_cache.sentieri_profilo`; usa il ruolo DB diretto, non l'API anon |
 | Pianificazione | `.github/workflows/carica-osm.yml` | ogni notte, se c'e' un estratto nuovo: diff Geofabrik → osmium → Supabase → batch profili DEM (`continue-on-error`), poi release `osm-estratto` |
@@ -38,9 +39,10 @@ Il caricamento torna completo da solo al primo giro, se cambiano regione, toller
 o `VERSIONE_DATI`, o se oltre il 30% delle righe di una tabella e' diverso. Per
 forzarlo: opzione `completo` del workflow, o `--completo` in locale.
 
-Ultimi caricamenti (SQL Editor):
+Ultimo controllo e ultimi caricamenti (SQL Editor):
 
 ```sql
+select * from osm_cache.controlli;
 select caricato_il, estratto_del, sequenza, modo, differenze
 from osm_cache.caricamenti order by id desc limit 10;
 ```
