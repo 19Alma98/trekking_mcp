@@ -1,6 +1,20 @@
 version: 2
 updates:
-  - package-ecosystem: pip
+  # "uv" e non "pip": le versioni sono bloccate in uv.lock, che "pip" non aggiorna.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      python-minor-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
@@ -8,7 +22,8 @@ updates:
     labels:
       - dependencies
 
-  - package-ecosystem: github-actions
+  # Immagini base del Dockerfile.
+  - package-ecosystem: docker
     directory: /
     schedule:
       interval: monthly
