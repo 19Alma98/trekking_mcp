@@ -12,7 +12,7 @@ import typing
 
 import pytest
 from mcp.server.elicitation import render_elicitation_schema
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from trekking_mcp.constants import MAX_CANDIDATI_SIMILI
 from trekking_mcp.models import DifficoltaCAI
@@ -51,19 +51,18 @@ def test_gli_schemi_sono_accettati_dal_protocollo(schema: type[BaseModel]):
     assert reso["properties"]
 
 
-def test_uno_strenum_non_sarebbe_passato():
+@pytest.mark.parametrize("schema", [SceltaGeocode, ProfiloUscita])
+def test_gli_schemi_sono_piatti_gia_prima_dell_sdk(schema: type[BaseModel]):
     """Documenta il motivo per cui qui si usa Literal e non un StrEnum.
 
-    Pydantic rende un enum Python come `$ref` a `$defs`, che non e' una
-    `PrimitiveSchemaDefinition`: l'SDK lo rifiuta. E' il vincolo che spiega
-    perche' questi campi non usano `DifficoltaCAI` direttamente.
+    Pydantic rende un enum Python come `$ref` a `$defs`. Le versioni recenti
+    dell'SDK lo riportano in linea, ma le piu' vecchie ammesse da pyproject.toml
+    (`mcp>=2.0`) lo rifiutano: gli schemi devono essere piatti da soli.
     """
+    grezzo = schema.model_json_schema()
 
-    class ConStrEnum(BaseModel):
-        difficolta: DifficoltaCAI = Field(default=DifficoltaCAI.E)
-
-    with pytest.raises(TypeError, match="PrimitiveSchemaDefinition"):
-        render_elicitation_schema(ConStrEnum)
+    assert "$defs" not in grezzo
+    assert all("$ref" not in proprieta for proprieta in grezzo["properties"].values())
 
 
 # --- i valori fuori scala vengono respinti -----------------------------------
