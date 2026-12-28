@@ -86,7 +86,7 @@ jobs:
 
       - name: Riprendi l'ultimo estratto dalla cache
         if: steps.controllo.outputs.novita != 'false' && !inputs.completo
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: originale.osm.pbf
           key: osm-pbf-${{ env.REGIONE }}-${{ github.run_id }}
@@ -124,7 +124,7 @@ jobs:
       - name: Conserva l'estratto per domani
         if: steps.controllo.outputs.novita != 'false'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: originale.osm.pbf
           key: osm-pbf-${{ env.REGIONE }}-${{ github.run_id }}

@@ -55,7 +55,8 @@ class ProfiloUscita(BaseModel):
     ammessi arrivano al client come `enum` nel JSON Schema, quindi la scelta si
     presenta come tale e una risposta fuori scala viene respinta dalla
     validazione invece di arrivare fino a `_segnali`. Un `StrEnum` non andrebbe
-    bene: Pydantic lo rende come `$ref`, che l'SDK rifiuta.
+    bene: Pydantic lo rende come `$ref`, che le versioni piu' vecchie dell'SDK
+    ammesse (`mcp>=2.0`) rifiutano.
     """
 
     difficolta_max: DifficoltaDichiarata = Field(

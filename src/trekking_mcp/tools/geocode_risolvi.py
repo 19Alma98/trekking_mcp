@@ -25,8 +25,9 @@ class SceltaGeocode(BaseModel):
     description: cosi' l'enum finisce nel JSON Schema che il client riceve, e
     il client puo' mostrare tre bottoni invece di un campo di testo libero.
 
-    Un `StrEnum` qui **non** funzionerebbe: Pydantic lo rende come `$ref` a
-    `$defs`, e l'SDK lo rifiuta perche' non e' una `PrimitiveSchemaDefinition`.
+    Un `StrEnum` qui **non** funzionerebbe con tutte le versioni dell'SDK
+    ammesse (`mcp>=2.0`): Pydantic lo rende come `$ref` a `$defs`, e le piu'
+    vecchie lo rifiutano perche' non e' una `PrimitiveSchemaDefinition`.
     Il vincolo del protocollo e' sui campi piatti, e `Literal` e' il modo di
     avere un enum restando piatti.
     """
