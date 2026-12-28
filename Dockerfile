@@ -1,11 +1,18 @@
 # syntax=docker/dockerfile:1
 
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim AS builder
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+
+# Stessa immagine Python dello stadio finale: la .venv funziona solo con la
+# versione di Python che l'ha creata, quindi i due tag vanno aggiornati insieme.
+FROM python:3.15-slim-bookworm AS builder
+
+COPY --from=uv /uv /usr/local/bin/uv
 
 WORKDIR /app
 
 ENV UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
 
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
