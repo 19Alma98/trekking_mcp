@@ -197,7 +197,7 @@ async def test_esegui_sentieri_verso_overpass_giu_restituisce_localita(monkeypat
         raise FonteNonDisponibile("overpass", "HTTP 504")
 
     monkeypatch.setattr("trekking_mcp.tools.sentieri.nominatim.cerca", _geo)
-    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri_attorno", _boom)
+    monkeypatch.setattr("trekking_mcp.tools.sentieri.overpass.cerca_sentieri_attorno_e_ricoveri", _boom)
 
     out = await esegui_sentieri_verso_localita(risorse, nome="Monte Rosso")
     assert out.localita.nome == "Monte Rosso"
